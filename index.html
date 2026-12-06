@@ -144,13 +144,14 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <select id="btN" style="flex:1"><option value="300">최근 300봉</option><option value="500" selected>최근 500봉</option><option value="1000">최근 1000봉</option><option value="2000">최근 2000봉</option></select>
       <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 실행</button>
       <button id="btCmp" disabled>🔀 자동 비교</button>
+      <button id="btAna" disabled>🧩 기여도</button>
     </div>
     <div class="row" style="margin-top:8px;font-size:13px">
       <span class="sub">자동 비교 순위:</span>
       <select id="btSort" style="padding:6px"><option value="r">누적 수익 순</option><option value="wr" selected>승률 순 (이익 난 것만)</option></select>
       <select id="btWr" style="padding:6px"><option value="50">50%↑</option><option value="60">60%↑</option><option value="70" selected>70%↑</option><option value="80">80%↑</option></select>
     </div>
-    <div class="note">각 봉 마감 시점까지의 데이터로만 통합 판단 → 위 <b>⚙️ 판단 설정</b>대로 진입·손절·목표 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절·목표가 다 닿으면 손절 · 상위 봉은 제외<br>▶ 실행 1번 후에는 설정을 바꾸면 결과가 바로 다시 계산돼요. 🔀 자동 비교는 700개 조합을 돌려 순위를 보여줘요.</div>
+    <div class="note">각 봉 마감 시점까지의 데이터로만 통합 판단 → 위 <b>⚙️ 판단 설정</b>대로 진입·손절·목표 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절·목표가 다 닿으면 손절 · 상위 봉은 제외<br>▶ 실행 1번 후에는 설정을 바꾸면 결과가 바로 다시 계산돼요. 🧩 기여도는 기능마다 '빼면 어떻게 되는지'를 보여줘요. 🔀 자동 비교는 700개 조합을 돌려 순위를 보여줘요.</div>
     <div id="btCmpOut"></div>
     <div id="btProg"></div>
     <div id="btOut"></div>
@@ -187,6 +188,12 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <details class="set" id="setBox">
     <summary>⚙️ 기능 켜기/끄기 ▾</summary>
+    <div class="row" style="margin:8px 0;gap:6px;flex-wrap:wrap">
+      <span class="sub" id="modeTxt" style="flex:1 1 100%"></span>
+      <button id="btnSimple" style="flex:1">✂️ 간단 모드</button>
+      <button id="btnFull" style="flex:1">전체 모드로 되돌리기</button>
+    </div>
+    <div class="note" style="margin-top:0">간단 모드 = 추세·상위 봉 + 다이버전스 + VSA만. 백테스트 🧩 기여도를 돌린 뒤엔 그 결과(✅ 기능)대로 켜져요.</div>
     <div class="gt">차트</div>
     <div class="chips">
       <label><input type="checkbox" id="tg_flight" checked>FlightF 세팅</label>
@@ -1138,7 +1145,8 @@ function renderVSA(P){
       0.6 ATR 안끼리 묶어서 가장 근거가 많은 곳 (현재가 4 ATR 이내) */
 function comboAnalyze(P, divItems){
   const c=state.candles, n=c.length-1, price=c[n].c, A=P.A, rows=[];
-  const add=(name,l,s,why)=>rows.push({name,l,s,why});
+  const FK={'추세 (이평선 배열)':'trend','상위 봉':'htf','다이버전스':'div','차트 패턴':'pat','다음 패턴 예측':'next','프랙탈 (과거 비슷한 구간)':'frac','VSA':'vsa','장기 이평선':'ma','RSI 과열':'rsi'};
+  const add=(name,l,s,why)=>rows.push({name,l,s,why,k:FK[name]||name});
   // 1 추세
   add('추세 (이평선 배열)', P.score>=2?2:0, P.score<=-2?2:0, P.score>=2?'상승 추세':P.score<=-2?'하락 추세':'횡보');
   // 2 상위 봉
@@ -1182,35 +1190,26 @@ function comboAnalyze(P, divItems){
   const L=rows.reduce((s,r)=>s+r.l,0), S=rows.reduce((s,r)=>s+r.s,0), diff=L-S;
 
   // ---- 진입 구간 후보
-  const cand=[]; const push=(p,w,why,sd,stop)=>{ if(p!=null&&isFinite(p)&&Math.abs(p-price)<=4*A) cand.push({p,w,why,sd,stop}); };
-  divItems.filter(d=>d.state!=='invalid').forEach(d=>push(d.pv, d.hidden?1.5:2, `${d.src.toUpperCase()} 다이버전스 ${d.type==='bull'?'저점':'고점'}`, d.type==='bull'?'long':'short', d.type==='bull'?d.pv-0.3*A:d.pv+0.3*A));
-  if(P.vsa && (on('tg_vsa')||on('tg_vsaentry'))){ const V=P.vsa, last=n-1;
+  const cand=[]; let FT=''; const push=(p,w,why,sd,stop)=>{ if(p!=null&&isFinite(p)&&Math.abs(p-price)<=4*A) cand.push({p,w,why,sd,stop,f:FT}); };
+  FT='div'; divItems.filter(d=>d.state!=='invalid').forEach(d=>push(d.pv, d.hidden?1.5:2, `${d.src.toUpperCase()} 다이버전스 ${d.type==='bull'?'저점':'고점'}`, d.type==='bull'?'long':'short', d.type==='bull'?d.pv-0.3*A:d.pv+0.3*A));
+  FT='vsa'; if(P.vsa && (on('tg_vsa')||on('tg_vsaentry'))){ const V=P.vsa, last=n-1;
     const e=(V.entries||[]).filter(x=>last-x.i<=10 && x.st==='open').at(-1);
     if(e) push(e.price, 3, `VSA ${e.side==='long'?'롱':'숏'} 진입가`, e.side, e.stop);
     if(V.prep) push(V.prep.side==='long'?V.prep.lo:V.prep.hi, 2, `VSA ${VSA_INFO[V.prep.id][0]} 가격`, V.prep.side, V.prep.side==='long'?V.prep.lo-0.2*A:V.prep.hi+0.2*A);
     V.lines.filter(l=>l.st==='wait').forEach(l=>push(l.p, 1.5, 'VSA 재시험 대기선', 'long', l.p-0.3*A)); }
-  if(on('tg_pat')) P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
+  FT='pat'; if(on('tg_pat')) P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
     else if(pt.status==='forming' && pt.h){ if(pt.dir!=='bear') push(pt.dn(n),1,`${patName(pt)} 하단`,'long',pt.dn(n)-0.5*A); if(pt.dir!=='bull') push(pt.up(n),1,`${patName(pt)} 상단`,'short',pt.up(n)+0.5*A); } });
-  if(on('tg_vp')) vp.bins.slice().sort((a,b)=>b.tot-a.tot).slice(0,5).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
-  if(on('tg_ema')) (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
+  FT='vp'; if(on('tg_vp')) vp.bins.slice().sort((a,b)=>b.tot-a.tot).slice(0,5).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
+  FT='ma'; if(on('tg_ema')) (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
     .forEach(([nm,v,w])=>{ if(v!=null) push(v, w, nm, price>v?'long':'short', null); });
-  P.lv.forEach(l=>push(l.p, 0.6+Math.min(l.touches,4)*0.3, `지지/저항 ${l.touches>5?'여러':l.touches}번`, l.p<price?'long':'short', null));
+  FT='lv'; P.lv.forEach(l=>push(l.p, 0.6+Math.min(l.touches,4)*0.3, `지지/저항 ${l.touches>5?'여러':l.touches}번`, l.p<price?'long':'short', null));
 
-  const allP=cand.map(x=>x.p);
-  const rawZone=sd=>{
-    const pts=cand.filter(x=>x.sd===sd && (sd==='long'? x.p<=price+0.3*A : x.p>=price-0.3*A)).sort((a,b)=>a.p-b.p);
-    const cl=[]; pts.forEach(x=>{ const z=cl.at(-1); if(z && x.p-z.lo<=0.6*A){ z.it.push(x); z.hi=x.p; } else cl.push({lo:x.p,hi:x.p,it:[x]}); });
-    cl.forEach(z=>{ z.w=z.it.reduce((s,x)=>s+x.w,0); z.score=z.w*(1-0.06*Math.abs((z.lo+z.hi)/2-price)/A); });
-    const b=cl.sort((a,b)=>b.score-a.score)[0]; if(!b) return null;
-    const mid=(b.lo+b.hi)/2, lo=Math.min(b.lo,mid-0.15*A), hi=Math.max(b.hi,mid+0.15*A);
-    const stops=b.it.map(x=>x.stop).filter(x=>x!=null);
-    return {lo,hi,stopX:stops.length?(sd==='long'?Math.min(...stops):Math.max(...stops)):null, cands:allP, why:[...new Set(b.it.map(x=>x.why))]};
-  };
+  const rawZone=sd=>rawZoneFrom(cand,sd,price,A);
   const zLr=rawZone('long'), zSr=rawZone('short');
   const fin=(raw,sd)=>{ if(!raw) return null; const mid=(raw.lo+raw.hi)/2, entry=sd==='long'?Math.min(price,mid):Math.max(price,mid);
     const z=finalizeZone(raw,sd,entry,A,CFG); if(!z) return null;
     z.inside=price>=raw.lo-0.1*A && price<=raw.hi+0.1*A; z.dist=(entry/price-1)*100; return z; };
-  return {rows,L,S,side:sideOf(L,S,P.score,CFG),diff,score:P.score,A,zLr,zSr,zL:fin(zLr,'long'),zS:fin(zSr,'short'),price};
+  return {rows,cand,L,S,side:sideOf(L,S,P.score,CFG),diff,score:P.score,A,zLr,zSr,zL:fin(zLr,'long'),zS:fin(zSr,'short'),price};
 }
 const comboSeen=new Set();
 /* 통합 판단 설정: 카드와 백테스트에 똑같이 적용 */
@@ -1230,6 +1229,15 @@ function finalizeZone(raw, sd, entry, A, cfg){
     tp2=(L? opp.find(p=>p>tp1+0.5*A) : opp.find(p=>p<tp1-0.5*A)) ?? (L?entry+3*r:entry-3*r);
   } else { const k=parseFloat(cfg.tgt)||2; tp1=L?entry+k*r:entry-k*r; tp2=L?entry+(k+1)*r:entry-(k+1)*r; }
   return {...raw, sl, entry, tp1, tp2, rr:Math.abs(tp1-entry)/r};
+}
+function rawZoneFrom(cand, sd, price, A){
+  const pts=cand.filter(x=>x.sd===sd && (sd==='long'? x.p<=price+0.3*A : x.p>=price-0.3*A)).sort((a,b)=>a.p-b.p);
+  const cl=[]; pts.forEach(x=>{ const z=cl.at(-1); if(z && x.p-z.lo<=0.6*A){ z.it.push(x); z.hi=x.p; } else cl.push({lo:x.p,hi:x.p,it:[x]}); });
+  cl.forEach(z=>{ z.w=z.it.reduce((s,x)=>s+x.w,0); z.score=z.w*(1-0.06*Math.abs((z.lo+z.hi)/2-price)/A); });
+  const b=cl.sort((a,b)=>b.score-a.score)[0]; if(!b) return null;
+  const mid=(b.lo+b.hi)/2, lo=Math.min(b.lo,mid-0.15*A), hi=Math.max(b.hi,mid+0.15*A);
+  const stops=b.it.map(x=>x.stop).filter(x=>x!=null);
+  return {lo,hi,stopX:stops.length?(sd==='long'?Math.min(...stops):Math.max(...stops)):null, cands:cand.map(x=>x.p), why:[...new Set(b.it.map(x=>x.why))]};
 }
 function sideOf(L,S,score,cfg){
   const d=L-S; let sd=d>=cfg.thr?'long':d<=-cfg.thr?'short':'wait';
@@ -1278,7 +1286,7 @@ function comboAt(C, t, W){
     const items=Object.values(latest).map(d=>({...d,...divStatus(d,sl,P.rsS)}));
     state.nextTop=on('tg_next')?rankNext(P):[];
     const R=comboAnalyze(P, items);
-    return {L:R.L,S:R.S,score:R.score,A:R.A,zLr:R.zLr,zSr:R.zSr};
+    return {L:R.L,S:R.S,score:R.score,A:R.A,zLr:R.zLr,zSr:R.zSr,price:R.price,rows:R.rows.map(r=>({k:r.k,l:r.l,s:r.s})),cand:R.cand.map(x=>({p:x.p,w:x.w,sd:x.sd,stop:x.stop,f:x.f}))};
   } finally { state.candles=saved; state.nextTop=savedNext; state.btRun=false; }
 }
 async function runBacktest(){
@@ -1286,7 +1294,7 @@ async function runBacktest(){
   const C=state.candles.slice(0,-1), n=C.length, N=+$('btN').value, W=1500;
   if(n<400){ $('btOut').innerHTML='<div class="err">데이터가 부족해요 (최소 400봉)</div>'; return; }
   const start=Math.max(300, n-N);
-  BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지'; $('btCmp').disabled=true;
+  BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지'; $('btCmp').disabled=true; $('btAna').disabled=true;
   $('btProg').innerHTML='<div class="prog"><div id="btBar"></div></div><div class="sub" id="btTxt">과거 판단 계산 중…</div>';
   const J=new Array(n).fill(null), t0=Date.now();
   for(let t=start;t<n-1;t++){
@@ -1298,12 +1306,12 @@ async function runBacktest(){
       await new Promise(r=>setTimeout(r,0));
     }
   }
-  BT.running=false; $('btRun').textContent='▶ 실행'; $('btCmp').disabled=false;
+  BT.running=false; $('btRun').textContent='▶ 실행'; $('btCmp').disabled=false; $('btAna').disabled=false;
   BT.cache={C,J,start,end:BT.cancel?J.findLastIndex(x=>x):n-1,sym:state.sym,tf:state.tf,cancelled:BT.cancel};
   $('btProg').innerHTML=BT.cancel?'<div class="sub">중지됨 · 그때까지 결과</div>':'';
   state.bt=simulate(BT.cache,CFG); showBT(); drawChart();
 }
-function simulate(K, cfg){
+function simulate(K, cfg, mask){
   const {C,J,start,end}=K, fee=0.001, trades=[]; let pos=null, pend=null;
   const close=(b,j,px,why)=>{ const L=pos.side==='long', pc=(L?1:-1)*(px/pos.entry-1)-fee, risk=Math.abs(pos.entry-pos.sl)/pos.entry;
     trades.push({...pos, exit:px, xi:j, xt:C[j].t, why, pct:pc*100, R:pc/risk}); pos=null; };
@@ -1320,7 +1328,11 @@ function simulate(K, cfg){
   for(let t=start;t<end;t++){
     const b=C[t+1], j=t+1;
     if(pos){ exitCheck(b,j); continue; }
-    const D=J[t]; if(!D) continue;
+    let D=J[t]; if(!D) continue;
+    if(mask && mask.size){   // 빼기로 한 기능의 점수·근거를 지우고 다시 판단
+      const rows=D.rows.filter(r=>!mask.has(r.k)), cd=D.cand.filter(x=>!mask.has(x.f));
+      D={...D, L:rows.reduce((s,r)=>s+r.l,0), S:rows.reduce((s,r)=>s+r.s,0), zLr:rawZoneFrom(cd,'long',D.price,D.A), zSr:rawZoneFrom(cd,'short',D.price,D.A)};
+    }
     const sd=sideOf(D.L,D.S,D.score,cfg), raw=sd==='long'?D.zLr:sd==='short'?D.zSr:null;
     if(cfg.entry==='limit'){
       pend=null; if(!raw) continue;
@@ -1350,6 +1362,50 @@ function statsOf(trades){
   let eq=0,pk=0,dd=0; T.forEach(x=>{ eq+=x.R; pk=Math.max(pk,eq); dd=Math.max(dd,pk-eq); });
   return {n:T.length, wr:T.length?w.length/T.length:0, sumR, avg:T.length?sumR/T.length:0, pf:gl?gp/gl:(gp?99:0), dd};
 }
+/* 기능별 기여도: 그 기능 하나만 뺐을 때 성적이 어떻게 변하는지 */
+const FEATS=[['div','다이버전스',['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h']],['pat','차트 패턴',['tg_pat']],['next','다음 패턴 예측',['tg_next']],
+  ['frac','프랙탈',['tg_frac']],['vsa','VSA',['tg_vsa','tg_vsaentry']],['ma','장기 이평선',['tg_ema']],['rsi','RSI 과열',['tg_rsip']],['vp','매물대',['tg_vp']]];
+function contribution(){
+  if(!BT.cache) return;
+  const base=statsOf(simulate(BT.cache,CFG).trades);
+  const used=new Set(); BT.cache.J.forEach(d=>{ if(!d) return; d.rows.forEach(r=>{ if(r.l||r.s) used.add(r.k); }); d.cand.forEach(x=>used.add(x.f)); });
+  const res=FEATS.filter(([k])=>used.has(k)).map(([k,nm,tg])=>{ const st=statsOf(simulate(BT.cache,CFG,new Set([k])).trades); return {k,nm,tg,st,d:st.sumR-base.sumR}; });
+  const off=FEATS.filter(([k])=>!used.has(k)).map(([,nm])=>nm);
+  const th=Math.max(1, Math.abs(base.sumR)*0.1);
+  res.forEach(r=>{ r.v = r.d<=-th?'help':r.d>=th?'hurt':'none'; });
+  res.sort((a,b)=>a.d-b.d);
+  const keep=res.filter(r=>r.v==='help');
+  BT.contrib={res,keep};
+  $('btCmpOut').innerHTML=`<div class="note"><b>🧩 기능별 기여도</b> (지금 설정 기준 · 기준 성적 ${base.n}건 · 승률 ${Math.round(base.wr*100)}% · ${base.sumR>=0?'+':''}${base.sumR.toFixed(1)}R)<br>각 기능을 <b>하나만 뺐을 때</b> 성적이 얼마나 변하는지예요.</div>
+    <div class="tl">${res.map(r=>`<div class="r" style="align-items:center"><span>${r.v==='help'?'✅':r.v==='hurt'?'❌':'➖'} <b>${r.nm}</b><br><span class="sub">빼면 ${r.st.n}건 · 승률 ${Math.round(r.st.wr*100)}% · ${r.st.sumR>=0?'+':''}${r.st.sumR.toFixed(1)}R</span></span><b style="text-align:right">${r.v==='help'?'<span style="color:var(--long)">도움 됨</span>':r.v==='hurt'?'<span style="color:var(--short)">방해 됨</span>':'<span class="sub">영향 적음</span>'}<br><span class="sub" style="font-size:11px">빼면 ${r.d>=0?'+':''}${r.d.toFixed(1)}R</span></b></div>`).join('')}</div>
+    ${off.length?`<div class="note">꺼져 있어서 분석 못 한 기능: ${off.join(', ')} (켜고 ▶ 실행하면 포함돼요)</div>`:''}
+    <div class="note">추세와 지지/저항은 기본이라 항상 들어가요. 상위 봉은 백테스트에서 빠져 있어서 분석 대상이 아니에요.</div>
+    <button style="width:100%;margin-top:8px;background:var(--acc);color:#111;font-weight:700;border:none" onclick="applySimple()">✂️ 분석 결과대로 간단 모드 적용 (✅만 남기기)</button>
+    <div class="note">⚠️ 이 결과도 이 코인·봉·기간 기준이에요. 다른 코인으로도 돌려서 같은 기능이 계속 ✅인지 확인하세요.</div>`;
+}
+const SIMPLE_KEEP_DEFAULT=['div','vsa'];   // 분석 전 기본 간단 모드: 추세·상위 봉 + 다이버전스 + VSA
+function applySimple(keepKeys){
+  const keep=new Set(keepKeys || (BT.contrib?BT.contrib.keep.map(r=>r.k):SIMPLE_KEEP_DEFAULT));
+  try{ if(!load('fullSnap')) store('fullSnap',JSON.stringify(Object.fromEntries(ALL_TG.map(id=>[id,on(id)])))); }catch(e){}
+  FEATS.forEach(([k,,tg])=>tg.forEach(id=>{ $(id).checked=keep.has(k); store(id,keep.has(k)?'1':'0'); }));
+  // 화면 정리: 보조 표시도 줄이기
+  ['tg_obv_h','tg_rsi_h'].forEach(id=>{ if(!keep.has('div')){ $(id).checked=false; store(id,'0'); } });
+  ['tg_flight'].forEach(id=>{});
+  if(state.candles.length) state.plans=buildPlans(state.candles);
+  BT.cache=null; $('btCmp').disabled=true; $('btAna').disabled=true;
+  $('btCmpOut').innerHTML=`<div class="note">✂️ 간단 모드 적용: 추세·상위 봉 + ${[...keep].map(k=>FEATS.find(f=>f[0]===k)[1]).join(' + ')||'(추가 기능 없음)'}<br>설정이 바뀌었으니 ▶ 실행을 다시 눌러 확인해보세요. 되돌리려면 ⚙️ 메뉴의 "전체 모드로 되돌리기".</div>`;
+  updModeBtns(); render();
+}
+function restoreFull(){
+  let snap=null; try{ snap=JSON.parse(load('fullSnap')||'null'); }catch(e){}
+  ALL_TG.forEach(id=>{ const v=snap&&id in snap?snap[id]:true; if(id==='tg_obv_h'&&!snap) return; $(id).checked=v; store(id,v?'1':'0'); });
+  store('fullSnap','');
+  if(state.candles.length) state.plans=buildPlans(state.candles);
+  BT.cache=null; $('btCmp').disabled=true; $('btAna').disabled=true; updModeBtns(); render();
+}
+function updModeBtns(){ const simple=!!load('fullSnap'); $('modeTxt').textContent=simple?'지금: ✂️ 간단 모드':'지금: 전체 모드'; }
+window.applySimple=applySimple;
+
 // 자동 비교: 설정 조합 전부 시뮬레이션해서 순위
 function compareAll(){
   if(!BT.cache) return;
@@ -1406,6 +1462,10 @@ function showBT(){
 }
 $('btRun').onclick=runBacktest;
 $('btCmp').onclick=compareAll;
+$('btAna').onclick=contribution;
+$('btnSimple').onclick=()=>applySimple();
+$('btnFull').onclick=restoreFull;
+updModeBtns();
 $('btSort').onchange=$('btWr').onchange=()=>{ if(BT.cache) compareAll(); };
 (function(){
   const sync=()=>{ $('cfgThr').value=String(CFG.thr); $('cfgEntry').value=CFG.entry; $('cfgSl').value=String(CFG.slBuf); $('cfgTgt').value=CFG.tgt; $('cfgTrend').checked=CFG.trendOnly; };
