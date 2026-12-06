@@ -128,8 +128,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <div class="g2" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div><label class="sub">우위 기준 (점수 차이)</label><select id="cfgThr" style="width:100%"><option value="2">2점</option><option value="3">3점</option><option value="4">4점</option><option value="5">5점</option><option value="6">6점</option></select></div>
         <div><label class="sub">진입 방식</label><select id="cfgEntry" style="width:100%"><option value="confirm">확인 후 진입</option><option value="limit">구간 닿으면 즉시</option></select></div>
-        <div><label class="sub">손절 여유 (구간 밖)</label><select id="cfgSl" style="width:100%"><option value="0.5">0.5 ATR</option><option value="1">1 ATR</option><option value="1.5">1.5 ATR</option><option value="2">2 ATR</option></select></div>
-        <div><label class="sub">목표</label><select id="cfgTgt" style="width:100%"><option value="tp1">근거 기반 (TP1)</option><option value="2R">손실폭 2배 (2R)</option><option value="3R">손실폭 3배 (3R)</option></select></div>
+        <div><label class="sub">손절 여유 (구간 밖)</label><select id="cfgSl" style="width:100%"><option value="0.5">0.5 ATR</option><option value="1">1 ATR</option><option value="1.5">1.5 ATR</option><option value="2">2 ATR</option><option value="3">3 ATR</option></select></div>
+        <div><label class="sub">목표</label><select id="cfgTgt" style="width:100%"><option value="tp1">근거 기반 (TP1)</option><option value="0.5R">손실폭 0.5배 (0.5R)</option><option value="0.7R">손실폭 0.7배 (0.7R)</option><option value="1R">손실폭과 같게 (1R)</option><option value="1.5R">1.5배 (1.5R)</option><option value="2R">손실폭 2배 (2R)</option><option value="3R">손실폭 3배 (3R)</option></select></div>
       </div>
       <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="cfgTrend" style="width:auto">추세 방향만 매매 (상승 추세면 롱만, 하락 추세면 숏만)</label>
       <div class="note">확인 후 진입 = 구간에 닿은 뒤 <b>반등 봉</b>(롱: 양봉 + 위쪽 40%에서 마감, 숏: 반대)이 마감되면 그 종가에 진입. 10봉 안에 안 나오면 취소.</div>
@@ -145,7 +145,12 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 실행</button>
       <button id="btCmp" disabled>🔀 자동 비교</button>
     </div>
-    <div class="note">각 봉 마감 시점까지의 데이터로만 통합 판단 → 위 <b>⚙️ 판단 설정</b>대로 진입·손절·목표 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절·목표가 다 닿으면 손절 · 상위 봉은 제외<br>▶ 실행 1번 후에는 설정을 바꾸면 결과가 바로 다시 계산돼요. 🔀 자동 비교는 240개 조합을 돌려 순위를 보여줘요.</div>
+    <div class="row" style="margin-top:8px;font-size:13px">
+      <span class="sub">자동 비교 순위:</span>
+      <select id="btSort" style="padding:6px"><option value="r">누적 수익 순</option><option value="wr" selected>승률 순 (이익 난 것만)</option></select>
+      <select id="btWr" style="padding:6px"><option value="50">50%↑</option><option value="60">60%↑</option><option value="70" selected>70%↑</option><option value="80">80%↑</option></select>
+    </div>
+    <div class="note">각 봉 마감 시점까지의 데이터로만 통합 판단 → 위 <b>⚙️ 판단 설정</b>대로 진입·손절·목표 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절·목표가 다 닿으면 손절 · 상위 봉은 제외<br>▶ 실행 1번 후에는 설정을 바꾸면 결과가 바로 다시 계산돼요. 🔀 자동 비교는 700개 조합을 돌려 순위를 보여줘요.</div>
     <div id="btCmpOut"></div>
     <div id="btProg"></div>
     <div id="btOut"></div>
@@ -1223,7 +1228,7 @@ function finalizeZone(raw, sd, entry, A, cfg){
     const opp=raw.cands.filter(p=>L? p>entry+r : p<entry-r).sort((a,b)=>L?a-b:b-a);
     tp1=opp[0] ?? (L?entry+2*r:entry-2*r);
     tp2=(L? opp.find(p=>p>tp1+0.5*A) : opp.find(p=>p<tp1-0.5*A)) ?? (L?entry+3*r:entry-3*r);
-  } else { const k=cfg.tgt==='3R'?3:2; tp1=L?entry+k*r:entry-k*r; tp2=L?entry+(k+1)*r:entry-(k+1)*r; }
+  } else { const k=parseFloat(cfg.tgt)||2; tp1=L?entry+k*r:entry-k*r; tp2=L?entry+(k+1)*r:entry-(k+1)*r; }
   return {...raw, sl, entry, tp1, tp2, rr:Math.abs(tp1-entry)/r};
 }
 function sideOf(L,S,score,cfg){
@@ -1349,16 +1354,19 @@ function statsOf(trades){
 function compareAll(){
   if(!BT.cache) return;
   const res=[];
-  for(const entry of ['confirm','limit']) for(const trendOnly of [false,true]) for(const thr of [2,3,4,5,6]) for(const slBuf of [0.5,1,1.5,2]) for(const tgt of ['tp1','2R','3R']){
+  for(const entry of ['confirm','limit']) for(const trendOnly of [false,true]) for(const thr of [2,3,4,5,6]) for(const slBuf of [0.5,1,1.5,2,3]) for(const tgt of ['tp1','0.5R','0.7R','1R','1.5R','2R','3R']){
     const cfg={entry,trendOnly,thr,slBuf,tgt}, st=statsOf(simulate(BT.cache,cfg).trades); res.push({cfg,...st});
   }
-  const minN=Math.max(5,Math.round(BT.cache.end-BT.cache.start)/100);
-  const ok=res.filter(r=>r.n>=minN).sort((a,b)=>b.sumR-a.sumR);
-  const cfgTxt=c=>`${c.entry==='confirm'?'확인 후':'즉시'} · ${c.trendOnly?'추세만':'양방향'} · ${c.thr}점 · 손절 ${c.slBuf}ATR · ${c.tgt==='tp1'?'TP1':c.tgt}`;
-  const pos=ok.filter(r=>r.sumR>0).length;
-  $('btCmpOut').innerHTML=`<div class="note">${res.length}개 조합 비교 (거래 ${minN}건 이상만) · 이익 난 조합 ${pos}개 / ${ok.length}개</div>`+
-    (ok.length?`<div class="tl">${ok.slice(0,10).map((r,k)=>`<div class="r" style="align-items:center"><span>${k+1}. ${cfgTxt(r.cfg)}<br><span class="sub">${r.n}건 · 승률 ${Math.round(r.wr*100)}% · PF ${r.pf.toFixed(2)} · 낙폭 -${r.dd.toFixed(1)}R</span></span><span style="text-align:right"><b style="color:${r.sumR>=0?'var(--long)':'var(--short)'}">${r.sumR>=0?'+':''}${r.sumR.toFixed(1)}R</b><br><button style="padding:3px 8px;font-size:12px" onclick='applyCfg(${JSON.stringify(r.cfg)})'>적용</button></span></div>`).join('')}</div>
-    <div class="note">⚠️ 같은 기간에서 제일 잘 나온 설정은 우연히 그 기간에만 맞았을 수 있어요(과최적화). 적용 후 <b>다른 코인이나 다른 기간</b>으로 다시 백테스트해서 비슷하게 나오는지 꼭 확인하세요.</div>`:'<div class="note">조건을 만족하는 조합이 없어요. 기간을 늘려보세요.</div>');
+  const minN=Math.max(10,Math.round((BT.cache.end-BT.cache.start)/50));   // 표본이 너무 적은 조합은 제외
+  const wilson=r=>{ const n=r.n,p=r.wr,z=1.64; return n?(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n):0; };   // 표본 수까지 고려한 '보수적 승률'
+  const mode=$('btSort').value, minWr=+$('btWr').value/100;
+  const ok=res.filter(r=>r.n>=minN && (mode!=='wr' || (r.sumR>0 && r.wr>=minWr))).sort((a,b)=>mode==='wr'?(wilson(b)-wilson(a))||(b.sumR-a.sumR):b.sumR-a.sumR);
+  const hit=res.filter(r=>r.n>=minN && r.sumR>0 && r.wr>=minWr).length;
+  const cfgTxt=c=>`${c.entry==='confirm'?'확인 후':'즉시'} · ${c.trendOnly?'추세만':'양방향'} · ${c.thr}점 · 손절 ${c.slBuf}ATR · ${c.tgt==='tp1'?'TP1':'목표 '+c.tgt}`;
+  const pos=res.filter(r=>r.n>=minN&&r.sumR>0).length;
+  $('btCmpOut').innerHTML=`<div class="note">${res.length}개 조합 비교 (거래 ${minN}건 이상만) · 이익 난 조합 ${pos}개 · <b>승률 ${Math.round(minWr*100)}% 이상이면서 이익: ${hit}개</b></div>`+
+    (ok.length?`${mode==='wr'?'<div class="note">⚠️ 승률이 높은 설정은 보통 목표가 가깝고 손절이 멀어요. 한 번 지면 여러 번 번 걸 잃으니 <b>평균 R과 PF</b>도 같이 보세요. 목표 0.5R이면 승률 67% 넘어야 겨우 본전이에요.</div>':''}<div class="tl">${ok.slice(0,10).map((r,k)=>`<div class="r" style="align-items:center"><span>${k+1}. ${cfgTxt(r.cfg)}<br><span class="sub">${r.n}건 · 승률 ${Math.round(r.wr*100)}% · PF ${r.pf.toFixed(2)} · 낙폭 -${r.dd.toFixed(1)}R</span></span><span style="text-align:right"><b style="color:${r.sumR>=0?'var(--long)':'var(--short)'}">${r.sumR>=0?'+':''}${r.sumR.toFixed(1)}R</b><br><button style="padding:3px 8px;font-size:12px" onclick='applyCfg(${JSON.stringify(r.cfg)})'>적용</button></span></div>`).join('')}</div>
+    <div class="note">⚠️ 같은 기간에서 제일 잘 나온 설정은 우연히 그 기간에만 맞았을 수 있어요(과최적화). 적용 후 <b>다른 코인이나 다른 기간</b>으로 다시 백테스트해서 비슷하게 나오는지 꼭 확인하세요.</div>`:(mode==='wr'?`<div class="note">승률 ${Math.round(minWr*100)}% 이상이면서 이익 난 조합이 없어요. 이 코인·봉·기간에서는 이 방식으로 그 승률이 안 나와요. 기준을 낮추거나 다른 봉으로 해보세요.</div>`:'<div class="note">조건을 만족하는 조합이 없어요. 기간을 늘려보세요.</div>'));
 }
 
 function showBT(){
@@ -1398,6 +1406,7 @@ function showBT(){
 }
 $('btRun').onclick=runBacktest;
 $('btCmp').onclick=compareAll;
+$('btSort').onchange=$('btWr').onchange=()=>{ if(BT.cache) compareAll(); };
 (function(){
   const sync=()=>{ $('cfgThr').value=String(CFG.thr); $('cfgEntry').value=CFG.entry; $('cfgSl').value=String(CFG.slBuf); $('cfgTgt').value=CFG.tgt; $('cfgTrend').checked=CFG.trendOnly; };
   sync();
