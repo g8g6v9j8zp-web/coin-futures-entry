@@ -45,8 +45,11 @@ canvas{width:100%;height:500px;touch-action:pan-y;display:block;border-radius:10
 .htf{margin-top:10px;font-size:13px;line-height:1.6}
 .htf .u{color:var(--long);font-weight:700}.htf .d{color:var(--short);font-weight:700}.htf .n{color:var(--sub);font-weight:700}
 #alertBar{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:9;background:#7f1d1d;color:#fff;border:1px solid var(--short);border-radius:12px;padding:12px 40px 12px 12px;font-size:14px;line-height:1.5;box-shadow:0 6px 24px rgba(0,0,0,.5);display:none}
+#alertBar.good{background:#14532d;border-color:var(--long)}
 #alertBar.warn{background:#713f12;border-color:var(--acc)}
 #alertBar button{position:absolute;right:6px;top:6px;background:none;border:none;color:#fff;font-size:18px;padding:4px 8px}
+.pat{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border-left:3px solid #93c5fd;font-size:14px;line-height:1.55}
+.pat.bull{border-color:var(--long)}.pat.bear{border-color:var(--short)}
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -100,6 +103,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="note" id="biasNote"></div>
   <div class="htf" id="htfBox"></div>
   <div id="divBox"></div>
+  <div id="patBox"></div>
 </section>
 
 <section class="card">
@@ -127,6 +131,9 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_obv_r" checked>OBV 일반 (OD)</label>
       <label><input type="checkbox" id="tg_obv_h">OBV 히든 (OH)</label>
     </div>
+    <div class="gt">차트 패턴</div>
+    <div class="chips"><label><input type="checkbox" id="tg_pat" checked>패턴 전체</label></div>
+    <div id="patChips"></div>
     <div class="gt">안전장치</div>
     <div class="chips">
       <label><input type="checkbox" id="tg_alert" checked>무효 알림</label>
@@ -135,7 +142,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </details>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
+  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 패턴선: 초록 = 상승, 빨강 = 하락, 파랑 = 방향 미정 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
 </section>
 
 
@@ -211,7 +218,7 @@ async function loadHistory(id, ex, sym, tf){
     if(!older.length){ state.histDone=true; break; }
     state.raw=older.concat(state.raw);
     state.candles=aggregate(state.raw, state.bucket);
-    dirty=true;
+    dirty=true; closedBar=true;
     await new Promise(r=>setTimeout(r,120));
   }
   if(id!==loadId) return;
@@ -325,6 +332,246 @@ function vpAt(prof, price){
   if(prof.poc && Math.abs(price-prof.pocPrice)<=prof.step*1.5) return 'poc';
   if(b.tot>=q(0.7)) return 'thick'; if(b.tot<=q(0.3)) return 'thin'; return 'mid';
 }
+function atrSeries(c, p=14){
+  const out=new Array(c.length).fill(null); if(c.length<=p) return out;
+  const tr=i=> i===0 ? c[0].h-c[0].l : Math.max(c[i].h-c[i].l, Math.abs(c[i].h-c[i-1].c), Math.abs(c[i].l-c[i-1].c));
+  let a=0; for(let i=1;i<=p;i++) a+=tr(i); a/=p; out[p]=a;
+  for(let i=p+1;i<c.length;i++){ a=(a*(p-1)+tr(i))/p; out[i]=a; }
+  return out;
+}
+
+/* ==================== 차트 패턴 ==================== */
+const PATTERNS={
+  asc_tri:['상승삼각형','상승 지속'], bull_flag:['상승 깃발','상승 지속'], bull_pennant:['상승 페넌트','상승 지속'], cup_handle:['컵앤핸들','상승 지속'],
+  double_bottom:['쌍바닥 (W)','상승 반전'], triple_bottom:['트리플바텀','상승 반전'], falling_wedge:['하락쐐기','상승 반전'], hs_bottom:['역헤드앤숄더','상승 반전'], rounding_bottom:['원형바닥','상승 반전'],
+  desc_tri:['하락삼각형','하락 지속'], bear_flag:['하락 깃발','하락 지속'], bear_pennant:['하락 페넌트','하락 지속'], rising_wedge:['상승쐐기','하락 지속'],
+  double_top:['쌍봉 (M)','하락 반전'], triple_top:['트리플탑','하락 반전'], hs_top:['헤드앤숄더','하락 반전'], rounding_top:['원형천장','하락 반전'],
+  broadening:['확산형','하락 반전'], diamond_top:['다이아몬드 탑','하락 반전'], island:['아일랜드 반전','하락 반전'], one_day:['원데이 리버설','하락 반전'],
+  sym_tri:['대칭삼각형','방향 미정 (돌파 방향)'], rectangle:['박스권','방향 미정 (돌파 방향)'], channel:['채널','방향 미정 (돌파 방향)'],
+};
+// 지그재그: 직전 고점/저점에서 1.5 ATR 이상 되돌리면 꺾인 점으로 확정
+function zigzag(c, atrS, from, k){
+  const pv=[]; let dir=0, hi=c[from].h, hiI=from, lo=c[from].l, loI=from;
+  for(let i=from+1;i<c.length;i++){
+    const th=k*(atrS[i]||(c[i].h-c[i].l)), b=c[i];
+    if(dir===0){
+      if(b.h>hi){hi=b.h;hiI=i;} if(b.l<lo){lo=b.l;loI=i;}
+      if(hiI<i && hi-b.l>=th){ pv.push({i:hiI,p:hi,t:'H'}); dir=-1; lo=b.l; loI=i; }
+      else if(loI<i && b.h-lo>=th){ pv.push({i:loI,p:lo,t:'L'}); dir=1; hi=b.h; hiI=i; }
+    } else if(dir>0){
+      if(b.h>=hi){hi=b.h;hiI=i;}
+      else if(hi-b.l>=th){ pv.push({i:hiI,p:hi,t:'H'}); dir=-1; lo=b.l; loI=i; }
+    } else {
+      if(b.l<=lo){lo=b.l;loI=i;}
+      else if(b.h-lo>=th){ pv.push({i:loI,p:lo,t:'L'}); dir=1; hi=b.h; hiI=i; }
+    }
+  }
+  return pv;
+}
+function polyfit2(xs, ys){
+  let n=xs.length,sx=0,sx2=0,sx3=0,sx4=0,sy=0,sxy=0,sx2y=0;
+  for(let k=0;k<n;k++){ const x=xs[k],y=ys[k],x2=x*x; sx+=x;sx2+=x2;sx3+=x2*x;sx4+=x2*x2;sy+=y;sxy+=x*y;sx2y+=x2*y; }
+  const M=[[sx4,sx3,sx2,sx2y],[sx3,sx2,sx,sxy],[sx2,sx,n,sy]];
+  for(let i=0;i<3;i++){ let m=i; for(let r=i+1;r<3;r++) if(Math.abs(M[r][i])>Math.abs(M[m][i])) m=r; [M[i],M[m]]=[M[m],M[i]];
+    if(Math.abs(M[i][i])<1e-12) return null;
+    for(let r=0;r<3;r++){ if(r===i) continue; const f=M[r][i]/M[i][i]; for(let k=i;k<4;k++) M[r][k]-=f*M[i][k]; } }
+  const a=M[0][3]/M[0][0], b=M[1][3]/M[1][1], cc=M[2][3]/M[2][2];
+  const mean=sy/n; let st=0,se=0; for(let k=0;k<n;k++){ const f=a*xs[k]*xs[k]+b*xs[k]+cc; st+=(ys[k]-mean)**2; se+=(ys[k]-f)**2; }
+  return {a,b,c:cc,r2:st?1-se/st:0};
+}
+function findPatterns(c){
+  const out=[], n=c.length; if(n<80) return out;
+  const from=Math.max(0,n-3000), atrS=atrSeries(c);
+  const A=i=>atrS[i]||atrS[Math.min(n-1,from+30)]||(c[i].h-c[i].l)||1;
+  const pv=zigzag(c,atrS,from,1.5);
+  const LN=(a,b)=>(i=>a.p+(b.p-a.p)*(i-a.i)/(b.i-a.i));
+  const K=v=>(()=>v);
+  const last={line:-1,top:-1,bot:-1,dia:-1,cup:-1,rtop:-1};
+  const add=pt=>{ evalPattern(pt,c); out.push(pt); return true; };
+
+  for(let j=0;j<pv.length;j++){
+    const P=pv[j], a=A(P.i), tol=0.6*a;
+    // ---- 헤드앤숄더 / 트리플 / 더블 (천장)
+    if(P.t==='H'){
+      let done=false;
+      if(j>=4 && j-4>=last.top){
+        const [LS,L1,Hd,L2,RS]=pv.slice(j-4,j+1), N=LN(L1,L2), pre=pv[j-5];
+        const hgt=Hd.p-N(Hd.i);
+        if(Hd.p-Math.max(LS.p,RS.p)>=0.5*a && Math.abs(LS.p-RS.p)<=0.5*hgt && hgt>=2*a && Math.abs(L1.p-L2.p)<=0.5*hgt && (!pre||pre.p<N(pre.i))){
+          done=add({id:'hs_top',dir:'bear',start:LS.i,end:RS.i,h:hgt,up:K(Hd.p),dn:N,ext:[N],segs:[[LS,L1,Hd,L2,RS].map(x=>[x.i,x.p]),[[LS.i,N(LS.i)],[RS.i,N(RS.i)]]]});
+        } else {
+          const hi3=[LS.p,Hd.p,RS.p], neck=Math.min(L1.p,L2.p), hg=hi3.reduce((s,v)=>s+v,0)/3-neck;
+          if(Math.max(...hi3)-Math.min(...hi3)<=tol*1.3 && hg>=2*a && (!pre||pre.p<neck))
+            done=add({id:'triple_top',dir:'bear',start:LS.i,end:RS.i,h:hg,up:K(Math.max(...hi3)),dn:K(neck),ext:[K(neck)],segs:[[LS,L1,Hd,L2,RS].map(x=>[x.i,x.p]),[[LS.i,neck],[RS.i,neck]]]});
+        }
+        if(done) last.top=j;
+      }
+      if(!done && j>=2 && j-2>=last.top){
+        const [H1,Lm,H2]=pv.slice(j-2,j+1), pre=pv[j-3], hg=(H1.p+H2.p)/2-Lm.p;
+        if(Math.abs(H1.p-H2.p)<=tol && hg>=2*a && H2.i-H1.i>=6 && (!pre||pre.p<Lm.p)){
+          add({id:'double_top',dir:'bear',start:H1.i,end:H2.i,h:hg,up:K(Math.max(H1.p,H2.p)),dn:K(Lm.p),ext:[K(Lm.p)],segs:[[H1,Lm,H2].map(x=>[x.i,x.p]),[[H1.i,Lm.p],[H2.i,Lm.p]]]});
+          last.top=j;
+        }
+      }
+    }
+    // ---- 역헤드앤숄더 / 트리플 / 더블 (바닥)
+    if(P.t==='L'){
+      let done=false;
+      if(j>=4 && j-4>=last.bot){
+        const [LS,H1,Hd,H2,RS]=pv.slice(j-4,j+1), N=LN(H1,H2), pre=pv[j-5];
+        const hgt=N(Hd.i)-Hd.p;
+        if(Math.min(LS.p,RS.p)-Hd.p>=0.5*a && Math.abs(LS.p-RS.p)<=0.5*hgt && hgt>=2*a && Math.abs(H1.p-H2.p)<=0.5*hgt && (!pre||pre.p>N(pre.i))){
+          done=add({id:'hs_bottom',dir:'bull',start:LS.i,end:RS.i,h:hgt,up:N,dn:K(Hd.p),ext:[N],segs:[[LS,H1,Hd,H2,RS].map(x=>[x.i,x.p]),[[LS.i,N(LS.i)],[RS.i,N(RS.i)]]]});
+        } else {
+          const lo3=[LS.p,Hd.p,RS.p], neck=Math.max(H1.p,H2.p), hg=neck-lo3.reduce((s,v)=>s+v,0)/3;
+          if(Math.max(...lo3)-Math.min(...lo3)<=tol*1.3 && hg>=2*a && (!pre||pre.p>neck))
+            done=add({id:'triple_bottom',dir:'bull',start:LS.i,end:RS.i,h:hg,up:K(neck),dn:K(Math.min(...lo3)),ext:[K(neck)],segs:[[LS,H1,Hd,H2,RS].map(x=>[x.i,x.p]),[[LS.i,neck],[RS.i,neck]]]});
+        }
+        if(done) last.bot=j;
+      }
+      if(!done && j>=2 && j-2>=last.bot){
+        const [L1,Hm,L2]=pv.slice(j-2,j+1), pre=pv[j-3], hg=Hm.p-(L1.p+L2.p)/2;
+        if(Math.abs(L1.p-L2.p)<=tol && hg>=2*a && L2.i-L1.i>=6 && (!pre||pre.p>Hm.p)){
+          add({id:'double_bottom',dir:'bull',start:L1.i,end:L2.i,h:hg,up:K(Hm.p),dn:K(Math.min(L1.p,L2.p)),ext:[K(Hm.p)],segs:[[L1,Hm,L2].map(x=>[x.i,x.p]),[[L1.i,Hm.p],[L2.i,Hm.p]]]});
+          last.bot=j;
+        }
+      }
+    }
+    // ---- 다이아몬드 탑
+    if(j>=5 && j-5>=last.dia){
+      const w=pv.slice(j-5,j+1), hs=w.filter(x=>x.t==='H'), ls=w.filter(x=>x.t==='L');
+      if(hs.length===3&&ls.length===3){
+        const [h1,h2,h3]=hs,[l1,l2,l3]=ls;
+        if(h2.p>h1.p+tol&&h2.p>h3.p+tol&&l2.p<l1.p-tol&&l2.p<l3.p-tol&&h2.p-l2.p>=2.5*a&&Math.abs(h2.i-l2.i)<=(w[5].i-w[0].i)*0.5){
+          const D=LN(l2,l3), U=LN(h2,h3);
+          add({id:'diamond_top',dir:'bear',start:w[0].i,end:w[5].i,h:h2.p-l2.p,up:U,dn:D,ext:[U,D],segs:[[[h1.i,h1.p],[h2.i,h2.p],[h3.i,h3.p]],[[l1.i,l1.p],[l2.i,l2.p],[l3.i,l3.p]]]});
+          last.dia=j;
+        }
+      }
+    }
+    // ---- 추세선 패턴 (삼각형·쐐기·박스·채널·깃발·페넌트·확산형): 꺾인 점 6개 또는 5개
+    for(const W of [6,5]){
+      if(j<W-1 || j-W+1<last.line) continue;
+      const pt=linePattern(pv.slice(j-W+1,j+1), pv[j-W], c, A, LN);
+      if(pt){ add(pt); last.line=j; break; }
+    }
+    // ---- 컵앤핸들 / 원형바닥 (고점 두 개 사이 U자)
+    if(P.t==='H'){
+      for(let k=j-2;k>=0 && P.i-pv[k].i<=300;k-=2){
+        if(k<last.cup) break;
+        const Ha=pv[k], span=P.i-Ha.i; if(span<25) continue;
+        if(Math.abs(Ha.p-P.p)>1.0*a) continue;
+        const rim=Math.max(Ha.p,P.p); let mx=-Infinity,mn=Infinity,mi=0;
+        for(let i=Ha.i+1;i<P.i;i++){ if(c[i].h>mx)mx=c[i].h; if(c[i].l<mn){mn=c[i].l;mi=i;} }
+        const depth=rim-mn, pos=(mi-Ha.i)/span;
+        if(mx>rim+0.3*a || depth<3*a || pos<0.25 || pos>0.75) continue;
+        const xs=[],ys=[]; for(let i=Ha.i;i<=P.i;i++){ xs.push((i-Ha.i)/span); ys.push(c[i].c); }
+        const f=polyfit2(xs,ys); if(!f||f.a<=0||f.r2<0.6) continue;
+        const curve=[]; for(let s=0;s<=20;s++){ const x=s/20; curve.push([Ha.i+x*span, f.a*x*x+f.b*x+f.c]); }
+        const hd=pv[j+1];
+        if(hd && hd.t==='L' && P.p-hd.p<=depth*0.5 && hd.i-P.i<=span*0.4)
+          add({id:'cup_handle',dir:'bull',start:Ha.i,end:hd.i,h:depth,up:K(rim),dn:K(hd.p),ext:[K(rim)],segs:[curve,[[Ha.i,rim],[P.i,rim]],[[P.i,P.p],[hd.i,hd.p]]]});
+        else
+          add({id:'rounding_bottom',dir:'bull',start:Ha.i,end:P.i,h:depth,up:K(rim),dn:K(mn),ext:[K(rim)],segs:[curve,[[Ha.i,rim],[P.i,rim]]]});
+        last.cup=j; break;
+      }
+    }
+    // ---- 원형천장 (저점 두 개 사이 ∩자)
+    if(P.t==='L'){
+      for(let k=j-2;k>=0 && P.i-pv[k].i<=300;k-=2){
+        if(k<last.rtop) break;
+        const La=pv[k], span=P.i-La.i; if(span<25) continue;
+        if(Math.abs(La.p-P.p)>1.0*a) continue;
+        const rim=Math.min(La.p,P.p); let mn=Infinity,mx=-Infinity,mi=0;
+        for(let i=La.i+1;i<P.i;i++){ if(c[i].l<mn)mn=c[i].l; if(c[i].h>mx){mx=c[i].h;mi=i;} }
+        const height=mx-rim, pos=(mi-La.i)/span;
+        if(mn<rim-0.3*a || height<3*a || pos<0.25 || pos>0.75) continue;
+        const xs=[],ys=[]; for(let i=La.i;i<=P.i;i++){ xs.push((i-La.i)/span); ys.push(c[i].c); }
+        const f=polyfit2(xs,ys); if(!f||f.a>=0||f.r2<0.6) continue;
+        const curve=[]; for(let s=0;s<=20;s++){ const x=s/20; curve.push([La.i+x*span, f.a*x*x+f.b*x+f.c]); }
+        add({id:'rounding_top',dir:'bear',start:La.i,end:P.i,h:height,up:K(mx),dn:K(rim),ext:[K(rim)],segs:[curve,[[La.i,rim],[P.i,rim]]]});
+        last.rtop=j; break;
+      }
+    }
+  }
+  // ---- 겹치는 패턴 정리: 같은 방향·같은 구간이면 더 구체적인 패턴만 남김
+  const PRI=['cup_handle','hs_top','hs_bottom','triple_top','triple_bottom','diamond_top','double_top','double_bottom','bull_flag','bear_flag','bull_pennant','bear_pennant','asc_tri','desc_tri','falling_wedge','rising_wedge','rounding_bottom','rounding_top','sym_tri','broadening','rectangle','channel'];
+  const live=out.filter(x=>x.status==='forming'||x.status==='confirmed').sort((x,y)=>PRI.indexOf(x.id)-PRI.indexOf(y.id));
+  const kept=[];
+  live.forEach(x=>{
+    const clash=kept.some(k=>{ const ov=Math.min(k.end,x.end)-Math.max(k.start,x.start); return k.dir===x.dir && ov>0.6*Math.min(k.end-k.start||1,x.end-x.start||1); });
+    if(!clash) kept.push(x); else x.status='dup';
+  });
+  // ---- 봉 패턴: 원데이 리버설, 아일랜드 반전
+  for(let i=Math.max(from,21);i<n;i++){
+    const b=c[i], pr=c[i-1]; let mh=-Infinity, ml=Infinity, qs=0;
+    for(let k=i-20;k<i;k++){ if(c[k].h>mh)mh=c[k].h; if(c[k].l<ml)ml=c[k].l; qs+=c[k].q||0; }
+    const big=(b.q||0)>=1.5*qs/20 && b.h-b.l>=1.2*A(i);
+    if(big && b.h>mh && b.c<pr.l) out.push({id:'one_day',dir:'bear',name2:'(천장)',start:i,end:i,h:0,status:'confirmed',bi:i,bp:b.c,segs:[[[i,b.h],[i,b.l]]]});
+    else if(big && b.l<ml && b.c>pr.h) out.push({id:'one_day',dir:'bull',name2:'(바닥)',start:i,end:i,h:0,status:'confirmed',bi:i,bp:b.c,segs:[[[i,b.l],[i,b.h]]]});
+    if(b.l>pr.h){ // 갭 상승 후 갭 하락 = 천장 섬
+      for(let k=i+1;k<Math.min(n,i+16);k++){
+        if(c[k].h<c[k-1].l){ let ok=true, top=-Infinity; for(let m=i;m<k;m++){ if(c[m].l<=pr.h) ok=false; top=Math.max(top,c[m].h); }
+          if(ok) out.push({id:'island',dir:'bear',name2:'(천장)',start:i,end:k-1,h:0,status:'confirmed',bi:k,bp:c[k].c,segs:[[[i,pr.h],[i,top],[k-1,top],[k-1,pr.h],[i,pr.h]]]});
+          break; }
+        if(c[k].l<=pr.h) break;
+      }
+    }
+    if(b.h<pr.l){ // 갭 하락 후 갭 상승 = 바닥 섬
+      for(let k=i+1;k<Math.min(n,i+16);k++){
+        if(c[k].l>c[k-1].h){ let ok=true, bot=Infinity; for(let m=i;m<k;m++){ if(c[m].h>=pr.l) ok=false; bot=Math.min(bot,c[m].l); }
+          if(ok) out.push({id:'island',dir:'bull',name2:'(바닥)',start:i,end:k-1,h:0,status:'confirmed',bi:k,bp:c[k].c,segs:[[[i,pr.l],[i,bot],[k-1,bot],[k-1,pr.l],[i,pr.l]]]});
+          break; }
+        if(c[k].h>=pr.l) break;
+      }
+    }
+  }
+  return out;
+}
+function linePattern(w, pp, c, A, LN){
+  const hs=w.filter(x=>x.t==='H'), ls=w.filter(x=>x.t==='L');
+  if(hs.length<2||ls.length<2) return null;
+  const s=w[0].i, e=w[w.length-1].i, span=e-s; if(span<8) return null;
+  const a=A(e), tol=0.8*a, U=LN(hs[0],hs[hs.length-1]), D=LN(ls[0],ls[ls.length-1]);
+  if(hs.some(x=>Math.abs(x.p-U(x.i))>tol) || ls.some(x=>Math.abs(x.p-D(x.i))>tol)) return null;
+  for(let i=s;i<=e;i++) if(c[i].c>U(i)+tol||c[i].c<D(i)-tol) return null;
+  const w0=U(s)-D(s), w1=U(e)-D(e); if(w0<=0||w1<=0) return null;
+  const dU=(U(e)-U(s))/a, dL=(D(e)-D(s))/a, flat=x=>Math.abs(x)<1;
+  const conv=w1<w0*0.75, div=w1>w0*1.3, par=!conv&&!div, hgt=Math.max(w0,w1);
+  if(hgt<2*a) return null;
+  const pole=pp?w[0].p-pp.p:0, strong=pp && Math.abs(pole)>=2*hgt && (s-pp.i)<=Math.max(span*3,40) && span<=30;
+  let id=null, dir='neutral';
+  if(flat(dU)&&dL>=1&&conv){ id='asc_tri'; dir='bull'; }
+  else if(dU<=-1&&flat(dL)&&conv){ id='desc_tri'; dir='bear'; }
+  else if(dU<=-1&&dL>=1&&conv){ if(strong){ id=pole>0?'bull_pennant':'bear_pennant'; dir=pole>0?'bull':'bear'; } else id='sym_tri'; }
+  else if(dU>=1&&dL>=1&&conv){ id='rising_wedge'; dir='bear'; }
+  else if(dU<=-1&&dL<=-1&&conv){ id='falling_wedge'; dir='bull'; }
+  else if(par&&flat(dU)&&flat(dL)){ if(strong){ id=pole>0?'bull_flag':'bear_flag'; dir=pole>0?'bull':'bear'; } else id='rectangle'; }
+  else if(par&&!flat(dU)&&!flat(dL)&&Math.sign(dU)===Math.sign(dL)){
+    if(strong&&Math.sign(pole)!==Math.sign(dU)){ id=pole>0?'bull_flag':'bear_flag'; dir=pole>0?'bull':'bear'; } else id='channel'; }
+  else if(div&&dU>=1&&dL<=-1){ id='broadening'; dir='bear'; }
+  if(!id) return null;
+  const isFlag=/flag|pennant/.test(id);
+  const segs=[[[hs[0].i,hs[0].p],[hs.at(-1).i,hs.at(-1).p]],[[ls[0].i,ls[0].p],[ls.at(-1).i,ls.at(-1).p]]];
+  if(isFlag) segs.push([[pp.i,pp.p],[w[0].i,w[0].p]]);
+  return {id,dir,start:s,end:e,h:isFlag?Math.abs(pole):hgt,up:U,dn:D,ext:[U,D],segs};
+}
+// 돌파/이탈 판정: 종가가 위쪽 선 위 = 상승 돌파, 아래쪽 선 아래 = 하락 이탈
+function evalPattern(pt, c){
+  const n=c.length, wait=Math.max(12,Math.round((pt.end-pt.start)*0.8)), maxI=Math.min(n-1,pt.end+wait);
+  for(let i=pt.end+1;i<=maxI;i++){
+    const cl=c[i].c, u=pt.up(i), d=pt.dn(i);
+    if(cl>u){ if(pt.dir==='bear'){ pt.status='failed'; pt.fi=i; return; } pt.dir='bull'; pt.status='confirmed'; pt.bi=i; pt.bp=u; break; }
+    if(cl<d){ if(pt.dir==='bull'){ pt.status='failed'; pt.fi=i; return; } pt.dir='bear'; pt.status='confirmed'; pt.bi=i; pt.bp=d; break; }
+  }
+  if(!pt.status) pt.status = pt.end+wait>n-1 ? 'forming' : 'expired';
+  if(pt.status==='confirmed' && pt.h){
+    pt.target = pt.dir==='bull' ? pt.bp+pt.h : pt.bp-pt.h;
+    for(let i=pt.bi+1;i<n;i++) if(pt.dir==='bull'?c[i].h>=pt.target:c[i].l<=pt.target){ pt.hit=i; break; }
+  }
+}
+function patName(pt){ return PATTERNS[pt.id][0]+(pt.name2?' '+pt.name2:''); }
+
 function atr(c, p=14){
   if(c.length<=p) return null;
   const tr = c.map((x,i)=> i===0 ? x.h-x.l : Math.max(x.h-x.l, Math.abs(x.h-c[i-1].c), Math.abs(x.l-c[i-1].c)));
@@ -400,14 +647,22 @@ function buildPlans(c){
 
   const rsS=rsiSeries(cl), obvS=obvSeries(c);
   const divs=findDivergences(c, rsS, e50, 'rsi', 35, 65).concat(findDivergences(c, obvS, e50, 'obv', null, null)).sort((a,b)=>a.i2-b.i2);
-  return { rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  const pats=findPatterns(c);
+  return { pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
+
+/* ---------- 패턴 켜기/끄기 버튼 만들기 ---------- */
+(function(){
+  const groups={}; Object.entries(PATTERNS).forEach(([id,[nm,g]])=>{ (groups[g]=groups[g]||[]).push([id,nm]); });
+  $('patChips').innerHTML=Object.entries(groups).map(([g,list])=>`<div class="gt" style="margin-left:4px">· ${g}</div><div class="chips">${list.map(([id,nm])=>`<label><input type="checkbox" id="tgp_${id}" checked>${nm}</label>`).join('')}</div>`).join('');
+})();
+const patOn=pt=>$('tg_pat').checked && $('tgp_'+pt.id).checked;
 
 /* ---------- 다이버전스 켜기/끄기 ---------- */
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
 const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
-const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf'];
+const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat',...Object.keys(PATTERNS).map(k=>'tgp_'+k)];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); render(); };
@@ -416,7 +671,7 @@ try{ if(load('setOpen')==='1') $('setBox').open=true; $('setBox').addEventListen
 
 /* ---------- 알림 배너 ---------- */
 function showAlert(msg, warn){
-  $('alertMsg').innerHTML=msg; $('alertBar').className=warn?'warn':''; $('alertBar').style.display='block';
+  $('alertMsg').innerHTML=msg; $('alertBar').className=warn===true?'warn':warn||''; $('alertBar').style.display='block';
   try{ navigator.vibrate && navigator.vibrate(warn?[150]:[200,100,200]); }catch(e){}
 }
 $('alertX').onclick=()=>{ $('alertBar').style.display='none'; };
@@ -430,6 +685,19 @@ function checkAlerts(items){
     const name=`${D.src.toUpperCase()} ${D.hidden?'히든':'일반'} ${D.type==='bull'?'상승':'하락'} 다이버전스`;
     if(D.state==='invalid') showAlert(`❌ <b>관점 무효</b> · ${state.sym} ${name}<br>${D.msg}<br>틀린 걸 인정하고 정리하세요. 물타기 금지.`);
     else if(D.state==='warn') showAlert(`⚠️ <b>주의</b> · ${state.sym} ${name}<br>${D.msg}`, true);
+  });
+}
+
+const patPrev=new Map();
+function checkPatAlerts(pats){
+  if(!on('tg_alert')) return;
+  const c=state.candles;
+  pats.forEach(pt=>{
+    if(!patOn(pt) || pt.h===0) return;
+    const key=state.sym+state.tf+pt.id+c[pt.start].t, prev=patPrev.get(key); patPrev.set(key,pt.status);
+    if(prev!=='forming' || prev===pt.status) return;
+    if(pt.status==='confirmed') showAlert(`📐 <b>${patName(pt)} ${pt.dir==='bull'?'상단 돌파 → 롱':'하단 이탈 → 숏'}</b> · ${state.sym}<br>돌파가 ${fmt(pt.bp)} · 목표 ${fmt(pt.target)}`, 'good');
+    else if(pt.status==='failed') showAlert(`❌ <b>${patName(pt)} 무효</b> · ${state.sym}<br>예상과 반대로 깨졌어요. 이 패턴 보고 잡은 포지션은 정리하세요.`);
   });
 }
 
@@ -511,6 +779,27 @@ function render(){
   const latest={}; recent.forEach(d=>latest[d.src]=d);
   const items=Object.values(latest).sort((a,b)=>b.i2-a.i2).map(d=>({...d,...divStatus(d,c,P.rsS)}));
   checkAlerts(items);
+  checkPatAlerts(P.pats);
+  { const pb=$('patBox'), n=last;
+    if(!on('tg_pat')) pb.innerHTML='';
+    else {
+      const show=P.pats.filter(pt=>patOn(pt) && (pt.status==='forming' || (pt.status==='confirmed' && n-pt.bi<=20))).sort((a,b)=>(b.bi??b.end)-(a.bi??a.end)).slice(0,4);
+      if(!show.length) pb.innerHTML='<div class="pat">📐 <b>차트 패턴</b><br><span class="sub">지금 형성 중이거나 최근 20봉 안에 돌파한 패턴 없음</span></div>';
+      else pb.innerHTML=show.map(pt=>{
+        const nm=patName(pt), cls=pt.dir==='bull'?'bull':pt.dir==='bear'?'bear':'';
+        let body;
+        if(pt.status==='forming'){
+          const u=pt.up(n), d=pt.dn(n);
+          if(pt.dir==='bull') body=`⏳ 형성 중 · 상단 <b>${fmt(u)}</b> 돌파 마감 시 롱<br>🎯 목표 ${fmt(u+pt.h)} · 무효: 하단 ${fmt(d)} 이탈`;
+          else if(pt.dir==='bear') body=`⏳ 형성 중 · 하단 <b>${fmt(d)}</b> 이탈 마감 시 숏<br>🎯 목표 ${fmt(d-pt.h)} · 무효: 상단 ${fmt(u)} 돌파`;
+          else body=`⏳ 형성 중 · 방향 미정<br>상단 ${fmt(u)} 돌파 → 롱 (목표 ${fmt(u+pt.h)})<br>하단 ${fmt(d)} 이탈 → 숏 (목표 ${fmt(d-pt.h)})`;
+        } else {
+          body=`✅ ${n-pt.bi}봉 전 ${pt.dir==='bull'?'상승 돌파 → 롱 쪽':'하락 이탈 → 숏 쪽'}`+(pt.target?`<br>🎯 목표 ${fmt(pt.target)}${pt.hit?' · 도달함':''}`:'');
+        }
+        return `<div class="pat ${cls}">📐 <b>${nm}</b> <span class="sub">${PATTERNS[pt.id][1]}</span><br>${body}</div>`;
+      }).join('');
+    }
+  }
   const hb=$('htfBox');
   if(!on('tg_htf')) hb.innerHTML='';
   else if(!higherTFs(state.tf).length) hb.innerHTML='<span class="sub">🧭 더 큰 봉이 없어요</span>';
@@ -644,6 +933,33 @@ function drawChart(){
   if(on('tg_ema')) [[P.e20,'#f0b90b'],[P.e50,'#3b82f6'],[P.e200,'#a855f7']].forEach(([arr,col])=>{
     line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col);
   });
+  // 차트 패턴
+  if(on('tg_pat')){
+    const n=state.candles.length;
+    P.pats.forEach(pt=>{
+      if(!patOn(pt) || (pt.status!=='forming'&&pt.status!=='confirmed')) return;
+      if(pt.end<off || pt.start>=off+N) return;
+      const col=pt.dir==='bull'?'#4ade80':pt.dir==='bear'?'#f87171':'#93c5fd';
+      g.strokeStyle=col; g.lineWidth=pt.status==='forming'?2:1.4; g.setLineDash([]);
+      let topY=Infinity, minX=Infinity, maxX=-Infinity;
+      pt.segs.forEach(pl=>{ g.beginPath(); pl.forEach(([i,p],k)=>{ const x=xOf(i), yy=y(p); topY=Math.min(topY,yy); minX=Math.min(minX,x); maxX=Math.max(maxX,x); k?g.lineTo(x,yy):g.moveTo(x,yy); }); g.stroke(); });
+      const to=pt.status==='confirmed'?pt.bi:n-1;
+      if(pt.ext){ g.setLineDash([4,3]); pt.ext.forEach(fn=>{ g.beginPath(); g.moveTo(xOf(pt.end),y(fn(pt.end))); g.lineTo(xOf(to),y(fn(to))); g.stroke(); }); g.setLineDash([]); }
+      if(pt.status==='confirmed' && pt.bi>=off && pt.bi<off+N){
+        const bx=xOf(pt.bi), by=y(pt.bp); g.fillStyle=col; g.beginPath(); g.arc(bx,by,3.5,0,Math.PI*2); g.fill();
+        if(pt.target){ const ty=y(pt.target), tx2=xOf(Math.min(n-1,pt.bi+Math.max(5,Math.round((pt.end-pt.start)/2))));
+          g.setLineDash([2,3]); g.beginPath(); g.moveTo(bx,ty); g.lineTo(tx2,ty); g.stroke(); g.setLineDash([]);
+          g.font='9px sans-serif'; g.fillText('목표',tx2+2,ty+3); }
+      }
+      if(maxX-minX>=20 || pt.status==='forming'){
+        const arrow=pt.dir==='bull'?'↑':pt.dir==='bear'?'↓':'↕';
+        g.font='bold 10px sans-serif'; g.fillStyle=col;
+        const t=patName(pt)+arrow+(pt.status==='forming'?' (형성 중)':'');
+        g.fillText(t, Math.max(2,Math.min(PW-g.measureText(t).width-2,minX)), Math.max(10,topY-5));
+      }
+    });
+    g.font='10px sans-serif'; g.lineWidth=1;
+  }
   // 다이버전스 선
   P.divs.forEach(d=>{
     if(!divOn(d) || d.i1<off||d.i2>=off+N) return;
