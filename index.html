@@ -66,6 +66,16 @@ canvas{width:100%;height:500px;touch-action:pan-y;display:block;border-radius:10
 .ve.l{background:rgba(22,199,132,.10);border-color:rgba(22,199,132,.6)}.ve.s{background:rgba(234,57,67,.10);border-color:rgba(234,57,67,.6)}
 .ve.w{background:rgba(240,185,11,.08);border-color:rgba(240,185,11,.5)}
 .ve .big{font-size:16px;font-weight:800}
+.gauge{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:8px 0 4px;background:#1c2230}
+.gauge .gl{background:var(--long)}.gauge .gs{background:var(--short)}
+.verdict{font-size:20px;font-weight:800;margin-top:6px}
+.zone{margin-top:10px;padding:10px;border-radius:10px;font-size:14px;line-height:1.65}
+.zone.l{background:rgba(22,199,132,.10);border:1px solid rgba(22,199,132,.6)}.zone.s{background:rgba(234,57,67,.10);border:1px solid rgba(234,57,67,.6)}
+.zone.dim{opacity:.6}
+.ck{font-size:13px;margin-top:10px}
+.ck .r{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line)}
+.ck .r:last-child{border-bottom:none}
+.ck .nm{color:var(--sub)}
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -103,6 +113,11 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <span class="sub" id="src"></span>
   </div>
   <div class="err" id="err"></div>
+</section>
+
+<section class="card" id="comboCard">
+  <div class="row" style="justify-content:space-between"><b style="font-size:16px">⚖️ 통합 롱/숏 판단</b><span class="sub" id="comboTf"></span></div>
+  <div id="comboBox"></div>
 </section>
 
 <section class="card" id="sumCard">
@@ -165,6 +180,11 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_vsa" checked>VSA 신호 ▲▼</label>
       <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
       <label><input type="checkbox" id="tg_vsaentry" checked>진입 신호 🟢🔴</label>
+    </div>
+    <div class="gt">통합 판단</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_combo" checked>통합 롱/숏 판단 카드</label>
+      <label><input type="checkbox" id="tg_combochart" checked>차트에 진입 구간 띠</label>
     </div>
     <div class="gt">안전장치</div>
     <div class="chips">
@@ -975,7 +995,7 @@ function buildPlans(c){
     mas=FL_MA.map(([p,col,w])=>[p,sma(cl,p),col,w]);
     mas.forEach(([p,arr])=>{ const v=arr.at(-1); if((p===200||p===400) && v!=null && Math.abs(price-v)<=0.5*A) why.push(`${p}선 근처 (${fmt(v)}) → 반응 나오는 자리, 닿은 뒤 확인하고 진입`); });
   }
-  return { vsa, frac, next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  return { lv, vsa, frac, next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
 
 const patOn=pt=>$('tg_pat').checked;
@@ -984,7 +1004,7 @@ const patOn=pt=>$('tg_pat').checked;
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
 const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
-const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac','tg_vsa','tg_vsatr','tg_vsaentry'];
+const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac','tg_vsa','tg_vsatr','tg_vsaentry','tg_combo','tg_combochart'];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if((id==='tg_flight'||id==='tg_frac')&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
@@ -1072,6 +1092,126 @@ function renderVSA(P){
     html+=`<div class="it">📐 간단 추세 규칙: ${m===1?'<span class="bu">상승 유지</span>':m===-1?'<span class="be">하락 유지</span>':'판단 전'} <span class="sub">(${len}봉째 · 반대 봉 1개까지 허용, 2개 연속이면 전환)</span></div>`;
   }
   box.innerHTML=html+'</div>';
+}
+
+/* ==================== 통합 롱/숏 판단 ====================
+   지금까지 만든 기능들의 판단을 점수로 합산 (켜져 있는 기능만)
+   → 점수 차이 3점 이상이면 그쪽 우위, 아니면 관망
+   → 진입 구간: 각 기능이 가리키는 가격(다이버전스 저점, VSA 준비 가격, 패턴 돌파선, POC, 200·400선, 지지·저항)을
+      0.6 ATR 안끼리 묶어서 가장 근거가 많은 곳 (현재가 4 ATR 이내) */
+function comboAnalyze(P, divItems){
+  const c=state.candles, n=c.length-1, price=c[n].c, A=P.A, rows=[];
+  const add=(name,l,s,why)=>rows.push({name,l,s,why});
+  // 1 추세
+  add('추세 (이평선 배열)', P.score>=2?2:0, P.score<=-2?2:0, P.score>=2?'상승 추세':P.score<=-2?'하락 추세':'횡보');
+  // 2 상위 봉
+  if(on('tg_htf') && htf.key===state.sym+state.tf){ const ok=htf.data.filter(x=>!x.err), u=ok.filter(x=>x.dir==='up').length, d=ok.filter(x=>x.dir==='down').length;
+    add('상위 봉', u, d, ok.map(x=>`${TF_NAME[x.tf]} ${x.dir==='up'?'↑':x.dir==='down'?'↓':'→'}`).join(' ')); }
+  // 3 다이버전스
+  { const live=divItems.filter(d=>d.state!=='invalid'); let l=0,s=0; const w=[];
+    live.forEach(d=>{ const pt=d.hidden?1.5:2; if(d.type==='bull') l+=pt; else s+=pt; w.push(`${d.src.toUpperCase()} ${d.hidden?'히든':'일반'} ${d.type==='bull'?'상승':'하락'}`); });
+    if(live.filter(d=>d.type==='bull').length>=2) l+=1; if(live.filter(d=>d.type==='bear').length>=2) s+=1;
+    add('다이버전스', l, s, w.join(', ')||'최근 없음'); }
+  // 4 패턴
+  if(on('tg_pat')){ let l=0,s=0; const w=[];
+    P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h){ if(pt.dir==='bull') l+=2; else s+=2; w.push(`${patName(pt)} 돌파`); }
+      else if(pt.status==='forming' && pt.dir!=='neutral'){ if(pt.dir==='bull') l+=1; else s+=1; w.push(`${patName(pt)} 형성 중`); } });
+    add('차트 패턴', Math.min(l,3), Math.min(s,3), w.slice(0,2).join(', ')||'없음'); }
+  // 5 다음 패턴 예측
+  if(on('tg_next') && state.nextTop && state.nextTop[0]){ const o=state.nextTop[0], pt=o.score>=3?1.5:o.score>=2.2?1:0.5;
+    add('다음 패턴 예측', o.dir==='bull'?pt:0, o.dir==='bear'?pt:0, `${o.name} ${o.dir==='bull'?'↑':'↓'}`); }
+  // 6 프랙탈
+  if(on('tg_frac') && P.frac && P.frac.matches.length>=3){ const ms=P.frac.matches, u=ms.filter(m=>m.ret>0).length, d=ms.length-u;
+    const pt=x=>x>=Math.ceil(ms.length*0.8)?2:x>ms.length/2?1:0;
+    add('프랙탈 (과거 비슷한 구간)', pt(u), pt(d), `${ms.length}개 중 상승 ${u} · 하락 ${d}`); }
+  // 7 VSA
+  if((on('tg_vsa')||on('tg_vsaentry')) && P.vsa){ const V=P.vsa, last=n-1; let l=0,s=0; const w=[];
+    const mj=V.sigs.filter(x=>x.major&&x.real&&last-x.i<=20).at(-1);
+    if(mj){ if(mj.side==='bull') l+=1.5; else s+=1.5; w.push(`배경 ${mj.side==='bull'?'강세':'약세'}`); }
+    const e=(V.entries||[]).filter(x=>last-x.i<=10 && x.st==='open').at(-1);
+    if(e){ if(e.side==='long') l+=2.5; else s+=2.5; w.push(`${e.side==='long'?'롱':'숏'} 진입 신호`); }
+    else if(V.prep){ if(V.prep.side==='long') l+=1; else s+=1; w.push(`${V.prep.side==='long'?'롱':'숏'} 준비 중`); }
+    add('VSA', l, s, w.join(', ')||'신호 없음'); }
+  // 8 이평선 (200 / 400)
+  { let l=0,s=0; const w=[];
+    const lines = P.FL && P.mas ? P.mas.filter(([pd])=>pd===200||pd===400).map(([pd,arr])=>[`${pd}선`,arr[n]]) : [['EMA200',P.E200]];
+    lines.forEach(([nm,v])=>{ if(v==null) return; if(price>v){ l+=0.5; w.push(`${nm} 위`); } else { s+=0.5; w.push(`${nm} 아래`); } });
+    add('장기 이평선', l, s, w.join(', ')||'-'); }
+  // 9 매물대 POC
+  const f=Math.max(0,n-500); let lo=Infinity,hi=-Infinity; for(let i=f;i<=n;i++){ if(c[i].l<lo)lo=c[i].l; if(c[i].h>hi)hi=c[i].h; }
+  const vp=volumeProfile(c,f,n+1,lo,hi,48);
+  if(on('tg_vp') && vp.poc) add('매물대 POC', price>vp.pocPrice?0.5:0, price<vp.pocPrice?0.5:0, `POC ${fmt(vp.pocPrice)} ${price>vp.pocPrice?'위 (아래가 지지)':'아래 (위가 저항)'}`);
+  // 10 RSI 과열
+  if(P.R!=null) add('RSI 과열', P.R<=P.RLO?0.5:0, P.R>=P.RHI?0.5:0, `RSI ${P.R.toFixed(0)}${P.R>=P.RHI?' 과매수':P.R<=P.RLO?' 과매도':''}`);
+
+  const L=rows.reduce((s,r)=>s+r.l,0), S=rows.reduce((s,r)=>s+r.s,0), diff=L-S;
+  const side = diff>=3?'long':diff<=-3?'short':'wait';
+
+  // ---- 진입 구간 후보
+  const cand=[]; const push=(p,w,why,sd,stop)=>{ if(p!=null&&isFinite(p)&&Math.abs(p-price)<=4*A) cand.push({p,w,why,sd,stop}); };
+  divItems.filter(d=>d.state!=='invalid').forEach(d=>push(d.pv, d.hidden?1.5:2, `${d.src.toUpperCase()} 다이버전스 ${d.type==='bull'?'저점':'고점'}`, d.type==='bull'?'long':'short', d.type==='bull'?d.pv-0.3*A:d.pv+0.3*A));
+  if(P.vsa){ const V=P.vsa, last=n-1;
+    const e=(V.entries||[]).filter(x=>last-x.i<=10 && x.st==='open').at(-1);
+    if(e) push(e.price, 3, `VSA ${e.side==='long'?'롱':'숏'} 진입가`, e.side, e.stop);
+    if(V.prep) push(V.prep.side==='long'?V.prep.lo:V.prep.hi, 2, `VSA ${VSA_INFO[V.prep.id][0]} 가격`, V.prep.side, V.prep.side==='long'?V.prep.lo-0.2*A:V.prep.hi+0.2*A);
+    V.lines.filter(l=>l.st==='wait').forEach(l=>push(l.p, 1.5, 'VSA 재시험 대기선', 'long', l.p-0.3*A)); }
+  P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
+    else if(pt.status==='forming' && pt.h){ if(pt.dir!=='bear') push(pt.dn(n),1,`${patName(pt)} 하단`,'long',pt.dn(n)-0.5*A); if(pt.dir!=='bull') push(pt.up(n),1,`${patName(pt)} 상단`,'short',pt.up(n)+0.5*A); } });
+  if(vp.poc) push(vp.pocPrice, 1.5, 'POC', price>vp.pocPrice?'long':'short', null);
+  vp.bins.filter(b=>b!==vp.poc).sort((a,b)=>b.tot-a.tot).slice(0,4).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
+  (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
+    .forEach(([nm,v,w])=>{ if(v!=null) push(v, w, nm, price>v?'long':'short', null); });
+  P.lv.forEach(l=>push(l.p, 0.6+Math.min(l.touches,4)*0.3, `지지/저항 ${l.touches>5?'여러':l.touches}번`, l.p<price?'long':'short', null));
+
+  const zoneFor=sd=>{
+    const pts=cand.filter(x=>x.sd===sd && (sd==='long'? x.p<=price+0.3*A : x.p>=price-0.3*A)).sort((a,b)=>a.p-b.p);
+    const cl=[]; pts.forEach(x=>{ const z=cl.at(-1); if(z && x.p-z.lo<=0.6*A){ z.it.push(x); z.hi=x.p; } else cl.push({lo:x.p,hi:x.p,it:[x]}); });
+    cl.forEach(z=>{ z.w=z.it.reduce((s,x)=>s+x.w,0); z.score=z.w*(1-0.06*Math.abs((z.lo+z.hi)/2-price)/A); });
+    const best=cl.sort((a,b)=>b.score-a.score)[0]; if(!best) return null;
+    best.lo=Math.min(best.lo,(best.lo+best.hi)/2-0.15*A); best.hi=Math.max(best.hi,(best.lo+best.hi)/2+0.15*A);
+    const stops=best.it.map(x=>x.stop).filter(x=>x!=null);
+    best.sl = sd==='long' ? Math.min(best.lo-0.5*A, ...(stops.length?stops:[Infinity])) : Math.max(best.hi+0.5*A, ...(stops.length?stops:[-Infinity]));
+    best.entry = sd==='long' ? Math.min(price,(best.lo+best.hi)/2) : Math.max(price,(best.lo+best.hi)/2);
+    const r=Math.abs(best.entry-best.sl);
+    const opp=cand.filter(x=>sd==='long'? x.p>best.entry+r : x.p<best.entry-r).map(x=>x.p).sort((a,b)=>sd==='long'?a-b:b-a);
+    best.tp1=opp[0] ?? (sd==='long'?best.entry+2*r:best.entry-2*r);
+    best.tp2=(sd==='long'? opp.find(p=>p>best.tp1+0.5*A) : opp.find(p=>p<best.tp1-0.5*A)) ?? (sd==='long'?best.entry+3*r:best.entry-3*r);
+    best.rr=Math.abs(best.tp1-best.entry)/r;
+    best.why=[...new Set(best.it.map(x=>x.why))];
+    best.inside = price>=best.lo-0.1*A && price<=best.hi+0.1*A;
+    best.dist=(best.entry/price-1)*100;
+    return best;
+  };
+  return {rows,L,S,side,diff,zL:zoneFor('long'),zS:zoneFor('short'),price};
+}
+const comboSeen=new Set();
+function renderCombo(P, divItems){
+  if(!on('tg_combo')){ $('comboCard').style.display='none'; state.combo=null; return; }
+  $('comboCard').style.display='';
+  const R=comboAnalyze(P, divItems); state.combo=R;
+  $('comboTf').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
+  const tot=R.L+R.S||1, lp=Math.round(R.L/tot*100);
+  const vd=R.side==='long'?'<span style="color:var(--long)">🟢 롱 우위</span>':R.side==='short'?'<span style="color:var(--short)">🔴 숏 우위</span>':'<span style="color:var(--acc)">⏸ 관망 (방향 엇갈림)</span>';
+  const zoneHTML=(z,sd,dim)=>!z?`<div class="zone ${sd==='long'?'l':'s'} dim">${sd==='long'?'🟢 롱':'🔴 숏'}: 4 ATR 안에 근거 모인 구간 없음</div>`:
+    `<div class="zone ${sd==='long'?'l':'s'}${dim?' dim':''}"><b>${sd==='long'?'🟢 롱 진입 구간':'🔴 숏 진입 구간'}</b>${z.inside?' <b style="color:var(--acc)">← 지금 이 구간</b>':` <span class="sub">(${fpct(z.dist)})</span>`}<br>
+     진입 <b>${fmt(z.lo)} ~ ${fmt(z.hi)}</b><br>
+     손절 <b class="sl">${fmt(z.sl)}</b> · 목표 <b class="tp">${fmt(z.tp1)}</b> / ${fmt(z.tp2)} <span class="sub">(손익비 1:${z.rr.toFixed(1)})</span><br>
+     <span class="sub" style="font-size:12px">근거: ${z.why.slice(0,5).join(' · ')}</span><br>
+     <span style="font-size:12px">진입은 구간 도착 후 반응(${sd==='long'?'VSA 테스트·상승 다이버전스·아래꼬리':'VSA 노 디맨드·업스러스트·하락 다이버전스·윗꼬리'}) 확인하고</span></div>`;
+  let zones;
+  if(R.side==='long') zones=zoneHTML(R.zL,'long',false);
+  else if(R.side==='short') zones=zoneHTML(R.zS,'short',false);
+  else zones='<div class="note" style="margin-top:8px">방향이 갈려서 양쪽 구간을 모두 보여줘요. 한쪽 점수가 3점 이상 앞설 때까지는 소액·짧게만.</div>'+zoneHTML(R.zL,'long',true)+zoneHTML(R.zS,'short',true);
+  const ck=R.rows.map(r=>`<div class="r"><span><span class="nm">${r.name}</span><br><span style="font-size:12px">${r.why}</span></span><b style="white-space:nowrap;align-self:center">${r.l>r.s?`<span style="color:var(--long)">롱 +${r.l}</span>`:r.s>r.l?`<span style="color:var(--short)">숏 +${r.s}</span>`:'<span class="sub">중립</span>'}</b></div>`).join('');
+  $('comboBox').innerHTML=`<div class="verdict">${vd}</div>
+    <div class="gauge"><div class="gl" style="width:${lp}%"></div><div class="gs" style="width:${100-lp}%"></div></div>
+    <div class="row" style="justify-content:space-between;font-size:13px"><span style="color:var(--long)">롱 ${R.L.toFixed(1)}점</span><span style="color:var(--short)">숏 ${R.S.toFixed(1)}점</span></div>
+    ${zones}
+    <details class="ck"><summary class="sub">📋 기능별 판단 보기 (${R.rows.length}개)</summary>${ck}</details>`;
+  // 알림: 우위 쪽 구간에 가격 도착
+  if(on('tg_alert') && R.side!=='wait'){ const z=R.side==='long'?R.zL:R.zS;
+    if(z && z.inside){ const key=state.sym+state.tf+R.side+Math.round(z.lo/(P.A||1)); if(!comboSeen.has(key)){ comboSeen.add(key);
+      showAlert(`⚖️ <b>${R.side==='long'?'롱':'숏'} 진입 구간 도착</b> · ${state.sym} (${R.side==='long'?'롱':'숏'} 우위 ${Math.abs(R.diff).toFixed(1)}점)<br>${fmt(z.lo)} ~ ${fmt(z.hi)} · 손절 ${fmt(z.sl)} · 목표 ${fmt(z.tp1)}<br><span style="opacity:.8">반응 확인 후 진입하세요</span>`, R.side==='long'?'good':true); } } }
 }
 
 /* ---------- 상위 봉 확인 ---------- */
@@ -1239,6 +1379,7 @@ function render(){
     });
     box.innerHTML=html;
   }
+  renderCombo(P, items);
   drawChart();
 }
 
@@ -1387,6 +1528,20 @@ function drawChart(){
       });
       g.font='10px sans-serif';
     }
+  }
+  // 통합 진입 구간 띠
+  if(on('tg_combo') && on('tg_combochart') && state.combo){
+    const R=state.combo, list=R.side==='long'?[['long',R.zL]]:R.side==='short'?[['short',R.zS]]:[['long',R.zL],['short',R.zS]];
+    list.forEach(([sd,z])=>{ if(!z) return;
+      const L=sd==='long', rgb=L?'22,199,132':'234,57,67', y1=y(z.hi), y2=y(z.lo), dim=R.side==='wait';
+      g.fillStyle=`rgba(${rgb},${dim?0.10:0.18})`; g.fillRect(0,y1,PWc,Math.max(3,y2-y1));
+      g.strokeStyle=`rgba(${rgb},${dim?0.5:0.9})`; g.lineWidth=1; g.strokeRect(0,y1,PWc,Math.max(3,y2-y1));
+      g.setLineDash([6,4]); g.strokeStyle='#f87171'; g.beginPath(); g.moveTo(PWc*0.6,y(z.sl)); g.lineTo(PWc,y(z.sl)); g.stroke();
+      g.strokeStyle='#4ade80'; g.beginPath(); g.moveTo(PWc*0.6,y(z.tp1)); g.lineTo(PWc,y(z.tp1)); g.stroke(); g.setLineDash([]);
+      g.font='bold 10px sans-serif'; g.fillStyle=`rgb(${rgb})`; g.fillText(L?'롱 진입 구간':'숏 진입 구간',4,(y1+y2)/2+4);
+      g.font='9px sans-serif'; g.fillStyle='#f87171'; g.fillText('손절',PWc*0.6,y(z.sl)-3); g.fillStyle='#4ade80'; g.fillText('목표',PWc*0.6,y(z.tp1)-3);
+    });
+    g.font='10px sans-serif';
   }
   // VSA 진입 신호 표시
   if(P.vsa && P.vsa.entries && on('tg_vsaentry')){
