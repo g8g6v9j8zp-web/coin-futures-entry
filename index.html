@@ -1152,7 +1152,7 @@ function comboAnalyze(P, divItems){
     else if(V.prep){ if(V.prep.side==='long') l+=1; else s+=1; w.push(`${V.prep.side==='long'?'롱':'숏'} 준비 중`); }
     add('VSA', l, s, w.join(', ')||'신호 없음'); }
   // 8 이평선 (200 / 400)
-  { let l=0,s=0; const w=[];
+  if(on('tg_ema')){ let l=0,s=0; const w=[];
     const lines = P.FL && P.mas ? P.mas.filter(([pd])=>pd===200||pd===400).map(([pd,arr])=>[`${pd}선`,arr[n]]) : [['EMA200',P.E200]];
     lines.forEach(([nm,v])=>{ if(v==null) return; if(price>v){ l+=0.5; w.push(`${nm} 위`); } else { s+=0.5; w.push(`${nm} 아래`); } });
     add('장기 이평선', l, s, w.join(', ')||'-'); }
@@ -1161,7 +1161,7 @@ function comboAnalyze(P, divItems){
   const vp=volumeProfile(c,f,n+1,lo,hi,48);
   if(on('tg_vp') && vp.poc) add('매물대 POC', price>vp.pocPrice?0.5:0, price<vp.pocPrice?0.5:0, `POC ${fmt(vp.pocPrice)} ${price>vp.pocPrice?'위 (아래가 지지)':'아래 (위가 저항)'}`);
   // 10 RSI 과열
-  if(P.R!=null) add('RSI 과열', P.R<=P.RLO?0.5:0, P.R>=P.RHI?0.5:0, `RSI ${P.R.toFixed(0)}${P.R>=P.RHI?' 과매수':P.R<=P.RLO?' 과매도':''}`);
+  if(on('tg_rsip') && P.R!=null) add('RSI 과열', P.R<=P.RLO?0.5:0, P.R>=P.RHI?0.5:0, `RSI ${P.R.toFixed(0)}${P.R>=P.RHI?' 과매수':P.R<=P.RLO?' 과매도':''}`);
 
   const L=rows.reduce((s,r)=>s+r.l,0), S=rows.reduce((s,r)=>s+r.s,0), diff=L-S;
   const side = diff>=3?'long':diff<=-3?'short':'wait';
@@ -1169,16 +1169,16 @@ function comboAnalyze(P, divItems){
   // ---- 진입 구간 후보
   const cand=[]; const push=(p,w,why,sd,stop)=>{ if(p!=null&&isFinite(p)&&Math.abs(p-price)<=4*A) cand.push({p,w,why,sd,stop}); };
   divItems.filter(d=>d.state!=='invalid').forEach(d=>push(d.pv, d.hidden?1.5:2, `${d.src.toUpperCase()} 다이버전스 ${d.type==='bull'?'저점':'고점'}`, d.type==='bull'?'long':'short', d.type==='bull'?d.pv-0.3*A:d.pv+0.3*A));
-  if(P.vsa){ const V=P.vsa, last=n-1;
+  if(P.vsa && (on('tg_vsa')||on('tg_vsaentry'))){ const V=P.vsa, last=n-1;
     const e=(V.entries||[]).filter(x=>last-x.i<=10 && x.st==='open').at(-1);
     if(e) push(e.price, 3, `VSA ${e.side==='long'?'롱':'숏'} 진입가`, e.side, e.stop);
     if(V.prep) push(V.prep.side==='long'?V.prep.lo:V.prep.hi, 2, `VSA ${VSA_INFO[V.prep.id][0]} 가격`, V.prep.side, V.prep.side==='long'?V.prep.lo-0.2*A:V.prep.hi+0.2*A);
     V.lines.filter(l=>l.st==='wait').forEach(l=>push(l.p, 1.5, 'VSA 재시험 대기선', 'long', l.p-0.3*A)); }
-  P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
+  if(on('tg_pat')) P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
     else if(pt.status==='forming' && pt.h){ if(pt.dir!=='bear') push(pt.dn(n),1,`${patName(pt)} 하단`,'long',pt.dn(n)-0.5*A); if(pt.dir!=='bull') push(pt.up(n),1,`${patName(pt)} 상단`,'short',pt.up(n)+0.5*A); } });
-  if(vp.poc) push(vp.pocPrice, 1.5, 'POC', price>vp.pocPrice?'long':'short', null);
-  vp.bins.filter(b=>b!==vp.poc).sort((a,b)=>b.tot-a.tot).slice(0,4).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
-  (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
+  if(on('tg_vp') && vp.poc) push(vp.pocPrice, 1.5, 'POC', price>vp.pocPrice?'long':'short', null);
+  if(on('tg_vp')) vp.bins.filter(b=>b!==vp.poc).sort((a,b)=>b.tot-a.tot).slice(0,4).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
+  if(on('tg_ema')) (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
     .forEach(([nm,v,w])=>{ if(v!=null) push(v, w, nm, price>v?'long':'short', null); });
   P.lv.forEach(l=>push(l.p, 0.6+Math.min(l.touches,4)*0.3, `지지/저항 ${l.touches>5?'여러':l.touches}번`, l.p<price?'long':'short', null));
 
