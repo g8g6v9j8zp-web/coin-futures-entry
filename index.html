@@ -139,20 +139,13 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 
 <section class="card" id="btCard">
   <details id="btDet">
-    <summary style="cursor:pointer;list-style:none"><b style="font-size:16px">🧪 자동 백테스트</b> <span class="sub">통합 판단대로 매매했다면? ▾</span></summary>
+    <summary style="cursor:pointer;list-style:none"><b style="font-size:16px">📍 진입 신호 적중 확인</b> <span class="sub">프로그램이 알려준 롱·숏, 맞았나? ▾</span></summary>
     <div class="row" style="margin-top:10px">
       <select id="btN" style="flex:1"><option value="300">최근 300봉</option><option value="500" selected>최근 500봉</option><option value="1000">최근 1000봉</option><option value="2000">최근 2000봉</option></select>
-      <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 실행</button>
-      <button id="btCmp">🔀 자동 비교</button>
-      <button id="btAna">🧩 기여도</button>
+      <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 확인</button>
     </div>
-    <div class="row" style="margin-top:8px;font-size:13px">
-      <span class="sub">자동 비교 순위:</span>
-      <select id="btSort" style="padding:6px"><option value="r">누적 수익 순</option><option value="wr" selected>승률 순 (이익 난 것만)</option></select>
-      <select id="btWr" style="padding:6px"><option value="50">50%↑</option><option value="60">60%↑</option><option value="70" selected>70%↑</option><option value="80">80%↑</option></select>
-    </div>
-    <div class="note">각 봉 마감 시점까지의 데이터로만 통합 판단 → 위 <b>⚙️ 판단 설정</b>대로 진입·손절·목표 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절·목표가 다 닿으면 손절 · 상위 봉은 제외<br>▶ 실행 1번 후에는 설정을 바꾸면 결과가 바로 다시 계산돼요. 🧩 기여도는 기능마다 '빼면 어떻게 되는지'를 보여줘요. 🔀 자동 비교는 700개 조합을 돌려 순위를 보여줘요.</div>
-    <div id="btCmpOut"></div>
+    <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="btOnlyHit" style="width:auto" checked>차트에 맞춘 진입만 표시</label>
+    <div class="note">과거 각 봉 시점까지의 데이터로 ⚖️ 통합 판단을 다시 내려보고, 그때 <b>롱/숏 진입</b>이 나왔던 자리마다 <b>목표가 먼저 닿았으면 맞춤, 손절이 먼저면 틀림</b>으로 판정해요. 진입·손절·목표는 ⚖️ 카드의 판단 설정과 같아요.</div>
     <div id="btProg"></div>
     <div id="btOut"></div>
   </details>
@@ -193,7 +186,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <button id="btnSimple" style="flex:1">✂️ 간단 모드</button>
       <button id="btnFull" style="flex:1">전체 모드로 되돌리기</button>
     </div>
-    <div class="note" style="margin-top:0">간단 모드 = 추세·상위 봉 + 다이버전스 + VSA만. 백테스트 🧩 기여도를 돌린 뒤엔 그 결과(✅ 기능)대로 켜져요.</div>
+    <div class="note" style="margin-top:0">간단 모드 = 추세·상위 봉 + 다이버전스 + VSA만 켜요.</div>
     <div class="gt">차트</div>
     <div class="chips">
       <label><input type="checkbox" id="tg_flight" checked>FlightF 세팅</label>
@@ -229,7 +222,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="chips">
       <label><input type="checkbox" id="tg_combo" checked>통합 롱/숏 판단 카드</label>
       <label><input type="checkbox" id="tg_combochart" checked>차트에 진입 구간 띠</label>
-      <label><input type="checkbox" id="tg_btchart" checked>백테스트 매매 차트 표시</label>
+      <label><input type="checkbox" id="tg_btchart" checked>적중 확인 결과 차트 표시</label>
     </div>
     <div class="gt">안전장치</div>
     <div class="chips">
@@ -1291,25 +1284,25 @@ function comboAt(C, t, W){
 }
 async function runBacktest(){
   if(BT.running){ BT.cancel=true; return; }
-  try{ return await runBacktestInner(); }catch(e){ BT.running=false; $('btRun').textContent='▶ 실행'; $('btProg').innerHTML=`<div class="err">오류: ${e.message}<br>이 화면을 캡처해서 보내주세요.</div>`; }
+  try{ return await runBacktestInner(); }catch(e){ BT.running=false; $('btRun').textContent='▶ 확인'; $('btProg').innerHTML=`<div class="err">오류: ${e.message}<br>이 화면을 캡처해서 보내주세요.</div>`; }
 }
 async function runBacktestInner(){
   const C=state.candles.slice(0,-1), n=C.length, N=+$('btN').value, W=1500;
   if(n<400){ $('btOut').innerHTML='<div class="err">데이터가 부족해요 (최소 400봉)</div>'; return; }
   const start=Math.max(300, n-N);
   BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지';
-  $('btProg').innerHTML='<div class="prog"><div id="btBar"></div></div><div class="sub" id="btTxt">과거 판단 계산 중…</div>';
+  $('btProg').innerHTML='<div class="prog"><div id="btBar"></div></div><div class="sub" id="btTxt">과거 판단 다시 내리는 중…</div>';
   const J=new Array(n).fill(null), t0=Date.now();
   for(let t=start;t<n-1;t++){
     if(BT.cancel) break;
     J[t]=comboAt(C,t,W);
     if((t-start)%4===0){
       const pr=(t-start+1)/(n-1-start), el=(Date.now()-t0)/1000;
-      $('btBar').style.width=(pr*100).toFixed(1)+'%'; $('btTxt').textContent=`과거 판단 계산 ${Math.round(pr*100)}% · 남은 시간 약 ${Math.max(0,Math.round(el/pr-el))}초`;
+      $('btBar').style.width=(pr*100).toFixed(1)+'%'; $('btTxt').textContent=`과거 판단 다시 내리는 중 ${Math.round(pr*100)}% · 남은 시간 약 ${Math.max(0,Math.round(el/pr-el))}초`;
       await new Promise(r=>setTimeout(r,0));
     }
   }
-  BT.running=false; $('btRun').textContent='▶ 실행';
+  BT.running=false; $('btRun').textContent='▶ 확인';
   BT.cache={C,J,start,end:BT.cancel?J.findLastIndex(x=>x):n-1,sym:state.sym,tf:state.tf,cancelled:BT.cancel};
   $('btProg').innerHTML=BT.cancel?'<div class="sub">중지됨 · 그때까지 결과</div>':'';
   state.bt=simulate(BT.cache,CFG); showBT(); drawChart();
@@ -1365,30 +1358,11 @@ function statsOf(trades){
   let eq=0,pk=0,dd=0; T.forEach(x=>{ eq+=x.R; pk=Math.max(pk,eq); dd=Math.max(dd,pk-eq); });
   return {n:T.length, wr:T.length?w.length/T.length:0, sumR, avg:T.length?sumR/T.length:0, pf:gl?gp/gl:(gp?99:0), dd};
 }
-/* 기능별 기여도: 그 기능 하나만 뺐을 때 성적이 어떻게 변하는지 */
 const FEATS=[['div','다이버전스',['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h']],['pat','차트 패턴',['tg_pat']],['next','다음 패턴 예측',['tg_next']],
   ['frac','프랙탈',['tg_frac']],['vsa','VSA',['tg_vsa','tg_vsaentry']],['ma','장기 이평선',['tg_ema']],['rsi','RSI 과열',['tg_rsip']],['vp','매물대',['tg_vp']]];
-function contribution(){
-  if(!BT.cache) return;
-  const base=statsOf(simulate(BT.cache,CFG).trades);
-  const used=new Set(); BT.cache.J.forEach(d=>{ if(!d) return; d.rows.forEach(r=>{ if(r.l||r.s) used.add(r.k); }); d.cand.forEach(x=>used.add(x.f)); });
-  const res=FEATS.filter(([k])=>used.has(k)).map(([k,nm,tg])=>{ const st=statsOf(simulate(BT.cache,CFG,new Set([k])).trades); return {k,nm,tg,st,d:st.sumR-base.sumR}; });
-  const off=FEATS.filter(([k])=>!used.has(k)).map(([,nm])=>nm);
-  const th=Math.max(1, Math.abs(base.sumR)*0.1);
-  res.forEach(r=>{ r.v = r.d<=-th?'help':r.d>=th?'hurt':'none'; });
-  res.sort((a,b)=>a.d-b.d);
-  const keep=res.filter(r=>r.v==='help');
-  BT.contrib={res,keep};
-  $('btCmpOut').innerHTML=`<div class="note"><b>🧩 기능별 기여도</b> (지금 설정 기준 · 기준 성적 ${base.n}건 · 승률 ${Math.round(base.wr*100)}% · ${base.sumR>=0?'+':''}${base.sumR.toFixed(1)}R)<br>각 기능을 <b>하나만 뺐을 때</b> 성적이 얼마나 변하는지예요.</div>
-    <div class="tl">${res.map(r=>`<div class="r" style="align-items:center"><span>${r.v==='help'?'✅':r.v==='hurt'?'❌':'➖'} <b>${r.nm}</b><br><span class="sub">빼면 ${r.st.n}건 · 승률 ${Math.round(r.st.wr*100)}% · ${r.st.sumR>=0?'+':''}${r.st.sumR.toFixed(1)}R</span></span><b style="text-align:right">${r.v==='help'?'<span style="color:var(--long)">도움 됨</span>':r.v==='hurt'?'<span style="color:var(--short)">방해 됨</span>':'<span class="sub">영향 적음</span>'}<br><span class="sub" style="font-size:11px">빼면 ${r.d>=0?'+':''}${r.d.toFixed(1)}R</span></b></div>`).join('')}</div>
-    ${off.length?`<div class="note">꺼져 있어서 분석 못 한 기능: ${off.join(', ')} (켜고 ▶ 실행하면 포함돼요)</div>`:''}
-    <div class="note">추세와 지지/저항은 기본이라 항상 들어가요. 상위 봉은 백테스트에서 빠져 있어서 분석 대상이 아니에요.</div>
-    <button style="width:100%;margin-top:8px;background:var(--acc);color:#111;font-weight:700;border:none" onclick="applySimple()">✂️ 분석 결과대로 간단 모드 적용 (✅만 남기기)</button>
-    <div class="note">⚠️ 이 결과도 이 코인·봉·기간 기준이에요. 다른 코인으로도 돌려서 같은 기능이 계속 ✅인지 확인하세요.</div>`;
-}
 const SIMPLE_KEEP_DEFAULT=['div','vsa'];   // 분석 전 기본 간단 모드: 추세·상위 봉 + 다이버전스 + VSA
 function applySimple(keepKeys){
-  const keep=new Set(keepKeys || (BT.contrib?BT.contrib.keep.map(r=>r.k):SIMPLE_KEEP_DEFAULT));
+  const keep=new Set(keepKeys || SIMPLE_KEEP_DEFAULT);
   try{ if(!load('fullSnap')) store('fullSnap',JSON.stringify(Object.fromEntries(ALL_TG.map(id=>[id,on(id)])))); }catch(e){}
   FEATS.forEach(([k,,tg])=>tg.forEach(id=>{ $(id).checked=keep.has(k); store(id,keep.has(k)?'1':'0'); }));
   // 화면 정리: 보조 표시도 줄이기
@@ -1396,7 +1370,7 @@ function applySimple(keepKeys){
   ['tg_flight'].forEach(id=>{});
   if(state.candles.length) state.plans=buildPlans(state.candles);
   BT.cache=null;
-  $('btCmpOut').innerHTML=`<div class="note">✂️ 간단 모드 적용: 추세·상위 봉 + ${[...keep].map(k=>FEATS.find(f=>f[0]===k)[1]).join(' + ')||'(추가 기능 없음)'}<br>설정이 바뀌었으니 ▶ 실행을 다시 눌러 확인해보세요. 되돌리려면 ⚙️ 메뉴의 "전체 모드로 되돌리기".</div>`;
+  $('btOut').innerHTML=`<div class="note">✂️ 간단 모드 적용: 추세·상위 봉 + ${[...keep].map(k=>FEATS.find(f=>f[0]===k)[1]).join(' + ')||'(추가 기능 없음)'}<br>설정이 바뀌었으니 📍 적중 확인을 다시 눌러보세요. 되돌리려면 ⚙️ 메뉴의 "전체 모드로 되돌리기".</div>`;
   updModeBtns(); render();
 }
 function restoreFull(){
@@ -1409,77 +1383,30 @@ function restoreFull(){
 function updModeBtns(){ const simple=!!load('fullSnap'); $('modeTxt').textContent=simple?'지금: ✂️ 간단 모드':'지금: 전체 모드'; }
 window.applySimple=applySimple;
 
-// 자동 비교: 설정 조합 전부 시뮬레이션해서 순위
-function compareAll(){
-  if(!BT.cache) return;
-  const res=[];
-  for(const entry of ['confirm','limit']) for(const trendOnly of [false,true]) for(const thr of [2,3,4,5,6]) for(const slBuf of [0.5,1,1.5,2,3]) for(const tgt of ['tp1','0.5R','0.7R','1R','1.5R','2R','3R']){
-    const cfg={entry,trendOnly,thr,slBuf,tgt}, st=statsOf(simulate(BT.cache,cfg).trades); res.push({cfg,...st});
-  }
-  const minN=Math.max(10,Math.round((BT.cache.end-BT.cache.start)/50));   // 표본이 너무 적은 조합은 제외
-  const wilson=r=>{ const n=r.n,p=r.wr,z=1.64; return n?(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n):0; };   // 표본 수까지 고려한 '보수적 승률'
-  const mode=$('btSort').value||'wr', minWr=(+$('btWr').value||70)/100;
-  const ok=res.filter(r=>r.n>=minN && (mode!=='wr' || (r.sumR>0 && r.wr>=minWr))).sort((a,b)=>mode==='wr'?(wilson(b)-wilson(a))||(b.sumR-a.sumR):b.sumR-a.sumR);
-  const hit=res.filter(r=>r.n>=minN && r.sumR>0 && r.wr>=minWr).length;
-  const cfgTxt=c=>`${c.entry==='confirm'?'확인 후':'즉시'} · ${c.trendOnly?'추세만':'양방향'} · ${c.thr}점 · 손절 ${c.slBuf}ATR · ${c.tgt==='tp1'?'TP1':'목표 '+c.tgt}`;
-  const pos=res.filter(r=>r.n>=minN&&r.sumR>0).length;
-  $('btCmpOut').innerHTML=`<div class="note">${res.length}개 조합 비교 (거래 ${minN}건 이상만) · 이익 난 조합 ${pos}개 · <b>승률 ${Math.round(minWr*100)}% 이상이면서 이익: ${hit}개</b></div>`+
-    (ok.length?`${mode==='wr'?'<div class="note">⚠️ 승률이 높은 설정은 보통 목표가 가깝고 손절이 멀어요. 한 번 지면 여러 번 번 걸 잃으니 <b>평균 R과 PF</b>도 같이 보세요. 목표 0.5R이면 승률 67% 넘어야 겨우 본전이에요.</div>':''}<div class="tl">${ok.slice(0,10).map((r,k)=>`<div class="r" style="align-items:center"><span>${k+1}. ${cfgTxt(r.cfg)}<br><span class="sub">${r.n}건 · 승률 ${Math.round(r.wr*100)}% · PF ${r.pf.toFixed(2)} · 낙폭 -${r.dd.toFixed(1)}R</span></span><span style="text-align:right"><b style="color:${r.sumR>=0?'var(--long)':'var(--short)'}">${r.sumR>=0?'+':''}${r.sumR.toFixed(1)}R</b><br><button style="padding:3px 8px;font-size:12px" onclick='applyCfg(${JSON.stringify(r.cfg)})'>적용</button></span></div>`).join('')}</div>
-    <div class="note">⚠️ 같은 기간에서 제일 잘 나온 설정은 우연히 그 기간에만 맞았을 수 있어요(과최적화). 적용 후 <b>다른 코인이나 다른 기간</b>으로 다시 백테스트해서 비슷하게 나오는지 꼭 확인하세요.</div>`:(mode==='wr'?`<div class="note">승률 ${Math.round(minWr*100)}% 이상이면서 이익 난 조합이 없어요. 이 코인·봉·기간에서는 이 방식으로 그 승률이 안 나와요. 기준을 낮추거나 다른 봉으로 해보세요.</div>`:'<div class="note">조건을 만족하는 조합이 없어요. 기간을 늘려보세요.</div>'));
-}
-
 function showBT(){
   const B=state.bt; if(!B) return;
-  const T=B.trades.filter(x=>!x.open), w=T.filter(x=>x.R>0), l=T.filter(x=>x.R<=0), cf=B.cfg||CFG;
-  const sumR=T.reduce((s,x)=>s+x.R,0), gp=w.reduce((s,x)=>s+x.R,0), gl=-l.reduce((s,x)=>s+x.R,0);
-  let eq=0,pk=0,dd=0; const curve=[0]; T.forEach(x=>{ eq+=x.R; pk=Math.max(pk,eq); dd=Math.max(dd,pk-eq); curve.push(eq); });
-  const side=s=>{ const a=T.filter(x=>x.side===s), ww=a.filter(x=>x.R>0).length; return a.length?`${a.length}건 · 승률 ${Math.round(ww/a.length*100)}% · ${a.reduce((s,x)=>s+x.R,0).toFixed(1)}R`:'없음'; };
-  const hold=T.length?T.reduce((s,x)=>s+(x.xi-x.ei),0)/T.length:0;
+  const T=B.trades, done=T.filter(x=>!x.open), hit=done.filter(x=>x.why==='목표'), miss=done.filter(x=>x.why==='손절'), tout=done.filter(x=>x.why==='시간'), live=T.filter(x=>x.open);
+  const judged=hit.length+miss.length, rate=judged?Math.round(hit.length/judged*100):0;
+  const side=s=>{ const a=done.filter(x=>x.side===s&&x.why!=='시간'), hh=a.filter(x=>x.why==='목표').length; return a.length?`${hh}/${a.length} (${Math.round(hh/a.length*100)}%)`:'없음'; };
   const intraday=!['1d','1w','1M'].includes(B.tf);
   const dt=t=>{ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()}${intraday?` ${d.getHours()}시`:''}`; };
-  const d0=new Date(B.from), d1=new Date(B.to);
-  $('btOut').innerHTML=`<div class="note">설정: ${cf.entry==='confirm'?'확인 후 진입':'즉시 진입'} · ${cf.trendOnly?'추세 방향만':'양방향'} · 우위 ${cf.thr}점 · 손절 여유 ${cf.slBuf}ATR · 목표 ${cf.tgt==='tp1'?'TP1':cf.tgt}</div><div class="note">${B.sym} · ${B.tf} · ${d0.getFullYear()%100}.${d0.getMonth()+1}.${d0.getDate()} ~ ${d1.getFullYear()%100}.${d1.getMonth()+1}.${d1.getDate()} (${B.bars}봉)</div>
-    ${!T.length?'<div class="note">이 기간엔 조건에 맞는 거래가 없었어요. 기간을 늘려보세요.</div>':`
-    <div class="bts">
-      <div class="stat"><div class="sub">거래</div><div class="v">${T.length}건</div></div>
-      <div class="stat"><div class="sub">승률</div><div class="v">${Math.round(w.length/T.length*100)}%</div></div>
-      <div class="stat"><div class="sub">누적</div><div class="v" style="color:${sumR>=0?'var(--long)':'var(--short)'}">${sumR>=0?'+':''}${sumR.toFixed(1)}R</div></div>
-      <div class="stat"><div class="sub">평균</div><div class="v">${(sumR/T.length).toFixed(2)}R</div></div>
-      <div class="stat"><div class="sub">손익비(PF)</div><div class="v">${gl?(gp/gl).toFixed(2):'∞'}</div></div>
-      <div class="stat"><div class="sub">최대 낙폭</div><div class="v" style="color:var(--short)">-${dd.toFixed(1)}R</div></div>
-    </div>
-    <div class="note">1R = 진입~손절 거리. 매번 시드의 1%를 걸었다면 누적 ${sumR>=0?'+':''}${sumR.toFixed(1)}% 정도예요. 평균 보유 ${hold.toFixed(0)}봉</div>
-    <div class="note">🟢 롱: ${side('long')}<br>🔴 숏: ${side('short')}</div>
-    <canvas id="btEq"></canvas>
-    <details class="tl"><summary class="sub">최근 거래 ${Math.min(15,B.trades.length)}건 보기</summary>
-      ${B.trades.slice(-15).reverse().map(x=>`<div class="r"><span>${x.side==='long'?'🟢':'🔴'} ${dt(x.et)} ${fmt(x.entry)} → ${fmt(x.exit)} <span class="sub">${x.why}</span></span><b style="color:${x.R>=0?'var(--long)':'var(--short)'}">${x.R>=0?'+':''}${x.R.toFixed(2)}R</b></div>`).join('')}
+  const d0=new Date(B.from), d1=new Date(B.to), cf=B.cfg||CFG;
+  const res=x=>x.open?'<span class="sub">⏳ 진행 중</span>':x.why==='목표'?'<b style="color:var(--long)">✅ 맞춤</b>':x.why==='손절'?'<b style="color:var(--short)">❌ 틀림</b>':'<span class="sub">⌛ 시간 종료</span>';
+  $('btOut').innerHTML=`<div class="note">${B.sym} · ${B.tf} · ${d0.getFullYear()%100}.${d0.getMonth()+1}.${d0.getDate()} ~ ${d1.getFullYear()%100}.${d1.getMonth()+1}.${d1.getDate()} (${B.bars}봉) · 설정: ${cf.entry==='confirm'?'확인 후 진입':'즉시 진입'}, 우위 ${cf.thr}점, 목표 ${cf.tgt==='tp1'?'TP1':cf.tgt}</div>
+    ${!T.length?'<div class="note">이 기간엔 프로그램이 낸 진입 신호가 없었어요. 기간을 늘려보세요.</div>':`
+    <div class="verdict" style="font-size:18px">🎯 적중률 ${rate}% <span class="sub" style="font-size:13px">(맞춤 ${hit.length} · 틀림 ${miss.length})</span></div>
+    <div class="gauge"><div class="gl" style="width:${rate}%"></div><div class="gs" style="width:${100-rate}%"></div></div>
+    <div class="note">🟢 롱 맞춤 ${side('long')} · 🔴 숏 맞춤 ${side('short')}${tout.length?` · ⌛ 100봉 안에 결판 안 남 ${tout.length}건`:''}${live.length?` · ⏳ 진행 중 ${live.length}건`:''}</div>
+    <details class="tl" open><summary class="sub">진입 신호 목록 (최근 ${Math.min(20,T.length)}건)</summary>
+      ${T.slice(-20).reverse().map(x=>`<div class="r"><span>${x.side==='long'?'🟢 롱':'🔴 숏'} ${dt(x.et)} · ${fmt(x.entry)}<br><span class="sub">목표 ${fmt(x.tp)} · 손절 ${fmt(x.sl)}</span></span><span style="text-align:right">${res(x)}</span></div>`).join('')}
     </details>
-    <div class="note">과거 성적이 미래를 보장하지 않아요. 표본이 30건 미만이면 우연일 가능성이 커요. ${B.cancelled?'(중간에 중지한 결과)':''}</div>`}`;
-  const cv=$('btEq'); if(!cv||!cv.getContext||curve.length<2) return;
-  const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight; cv.width=W*dpr; cv.height=H*dpr;
-  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
-  const mn=Math.min(0,...curve), mx=Math.max(0,...curve), yy=v=>H-8-(v-mn)/((mx-mn)||1)*(H-16), xx=i=>4+i/(curve.length-1)*(W-8);
-  g.strokeStyle='#334155'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(0,yy(0)); g.lineTo(W,yy(0)); g.stroke(); g.setLineDash([]);
-  g.strokeStyle=curve.at(-1)>=0?'#16c784':'#ea3943'; g.lineWidth=2; g.beginPath(); curve.forEach((v,i)=>i?g.lineTo(xx(i),yy(v)):g.moveTo(xx(i),yy(v))); g.stroke();
-  g.fillStyle='#8a93a6'; g.font='10px sans-serif'; g.fillText('누적 R',6,12);
+    <div class="note">${judged<20?'⚠️ 신호 수가 적어서 적중률이 우연일 수 있어요. 기간을 늘려보세요. ':''}목표가 가까울수록(⚙️ 판단 설정) 적중률은 올라가지만, 틀렸을 때 잃는 게 더 커요.</div>`}`;
 }
 $('btRun').onclick=runBacktest;
-// 자동 비교·기여도: 백테스트 계산이 없거나 다른 코인/봉이면 먼저 계산부터 하고 이어서 실행
-async function needCache(then){
-  const out=$('btCmpOut');
-  if(BT.running){ out.innerHTML='<div class="note">⏳ 과거 판단 계산 중이에요. 끝나면 다시 눌러주세요 (진행 막대 확인).</div>'; return; }
-  if(!BT.cache || BT.cache.sym!==state.sym || BT.cache.tf!==state.tf){
-    out.innerHTML='<div class="note">먼저 과거 판단을 계산할게요 (▶ 실행과 같음). 끝나면 자동으로 이어서 보여줘요.</div>';
-    await runBacktest(); if(!BT.cache || BT.cache.cancelled && !BT.cache.J.some(x=>x)) return;
-  }
-  try{ then(); }catch(e){ out.innerHTML=`<div class="err">오류: ${e.message}<br>이 화면을 캡처해서 보내주세요.</div>`; }
-}
-$('btCmp').onclick=()=>needCache(compareAll);
-$('btAna').onclick=()=>needCache(contribution);
+$('btOnlyHit').onchange=()=>drawChart();
 $('btnSimple').onclick=()=>applySimple();
 $('btnFull').onclick=restoreFull;
 updModeBtns();
-$('btSort').onchange=$('btWr').onchange=()=>{ if(BT.cache) compareAll(); };
 (function(){
   const sync=()=>{ $('cfgThr').value=String(CFG.thr); $('cfgEntry').value=CFG.entry; $('cfgSl').value=String(CFG.slBuf); $('cfgTgt').value=CFG.tgt; $('cfgTrend').checked=CFG.trendOnly; };
   sync();
@@ -1799,11 +1726,13 @@ function drawChart(){
       g.font='10px sans-serif';
     }
   }
-  // 백테스트 매매 표시
+  // 진입 신호 적중 확인 표시
   if(on('tg_btchart') && state.bt && state.bt.sym===state.sym && state.bt.tf===state.tf){
+    const onlyHit=$('btOnlyHit').checked;
     state.bt.trades.forEach(x=>{
+      if(onlyHit && x.why!=='목표') return;
       const ei=idxOfTime(x.et), xi=idxOfTime(x.xt); if(ei<0||xi<0||xi<off||ei>=off+N) return;
-      const L=x.side==='long', win=x.R>0, x1=xOf(ei), x2=xOf(xi);
+      const L=x.side==='long', win=x.why==='목표', x1=xOf(ei), x2=xOf(xi);
       g.strokeStyle=win?'rgba(74,222,128,.9)':'rgba(248,113,113,.9)'; g.lineWidth=1.5; g.setLineDash([3,2]);
       g.beginPath(); g.moveTo(x1,y(x.entry)); g.lineTo(x2,y(x.exit)); g.stroke(); g.setLineDash([]); g.lineWidth=1;
       g.fillStyle=L?'#22c55e':'#ef4444'; g.beginPath();
