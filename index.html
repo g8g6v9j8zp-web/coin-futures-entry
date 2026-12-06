@@ -76,6 +76,11 @@ canvas{width:100%;height:500px;touch-action:pan-y;display:block;border-radius:10
 .ck .r{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line)}
 .ck .r:last-child{border-bottom:none}
 .ck .nm{color:var(--sub)}
+.bts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.bts .stat .v{font-size:16px}
+.prog{height:8px;border-radius:4px;background:#1c2230;overflow:hidden;margin-top:10px}.prog div{height:100%;background:var(--acc);width:0}
+.tl{font-size:12px;margin-top:8px}.tl .r{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed var(--line)}
+#btEq{width:100%;height:130px;display:block;margin-top:10px;border-radius:8px;background:#0f131b}
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -118,6 +123,19 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 <section class="card" id="comboCard">
   <div class="row" style="justify-content:space-between"><b style="font-size:16px">⚖️ 통합 롱/숏 판단</b><span class="sub" id="comboTf"></span></div>
   <div id="comboBox"></div>
+</section>
+
+<section class="card" id="btCard">
+  <details id="btDet">
+    <summary style="cursor:pointer;list-style:none"><b style="font-size:16px">🧪 자동 백테스트</b> <span class="sub">통합 판단대로 매매했다면? ▾</span></summary>
+    <div class="row" style="margin-top:10px">
+      <select id="btN" style="flex:1"><option value="300">최근 300봉</option><option value="500" selected>최근 500봉</option><option value="1000">최근 1000봉</option><option value="2000">최근 2000봉</option></select>
+      <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 실행</button>
+    </div>
+    <div class="note">규칙: 각 봉 마감 시점까지의 데이터로만 통합 판단 → 롱/숏 우위면 다음 봉에서 진입 구간 가격에 닿을 때 진입 → 손절·목표(TP1)는 카드와 같음 → 100봉 지나면 종가 청산 · 수수료 왕복 0.1% · 같은 봉에 손절과 목표가 다 닿으면 손절로 계산 · 상위 봉은 과거 시점 정보가 없어 제외</div>
+    <div id="btProg"></div>
+    <div id="btOut"></div>
+  </details>
 </section>
 
 <section class="card" id="sumCard">
@@ -185,6 +203,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="chips">
       <label><input type="checkbox" id="tg_combo" checked>통합 롱/숏 판단 카드</label>
       <label><input type="checkbox" id="tg_combochart" checked>차트에 진입 구간 띠</label>
+      <label><input type="checkbox" id="tg_btchart" checked>백테스트 매매 차트 표시</label>
     </div>
     <div class="gt">안전장치</div>
     <div class="chips">
@@ -895,7 +914,7 @@ function LN2(a,b){ return i=>a.p+(b.p-a.p)*(i-a.i)/(b.i-a.i); }
 // 상위 봉·추세·다이버전스로 가능성 보정 후 상위 3개
 function rankNext(P){
   const n=state.candles.length-1;
-  const ok=on('tg_htf')&&htf.key===state.sym+state.tf?htf.data.filter(x=>!x.err):[];
+  const ok=!state.btRun&&on('tg_htf')&&htf.key===state.sym+state.tf?htf.data.filter(x=>!x.err):[];
   const ups=ok.filter(x=>x.dir==='up').length, dns=ok.filter(x=>x.dir==='down').length;
   const divB=P.divs.some(d=>d.type==='bull'&&n-d.i2<=20), divS=P.divs.some(d=>d.type==='bear'&&n-d.i2<=20);
   return (P.next||[]).map(o=>{
@@ -1004,7 +1023,7 @@ const patOn=pt=>$('tg_pat').checked;
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
 const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
-const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac','tg_vsa','tg_vsatr','tg_vsaentry','tg_combo','tg_combochart'];
+const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac','tg_vsa','tg_vsatr','tg_vsaentry','tg_combo','tg_combochart','tg_btchart'];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if((id==='tg_flight'||id==='tg_frac')&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
@@ -1105,7 +1124,7 @@ function comboAnalyze(P, divItems){
   // 1 추세
   add('추세 (이평선 배열)', P.score>=2?2:0, P.score<=-2?2:0, P.score>=2?'상승 추세':P.score<=-2?'하락 추세':'횡보');
   // 2 상위 봉
-  if(on('tg_htf') && htf.key===state.sym+state.tf){ const ok=htf.data.filter(x=>!x.err), u=ok.filter(x=>x.dir==='up').length, d=ok.filter(x=>x.dir==='down').length;
+  if(!state.btRun && on('tg_htf') && htf.key===state.sym+state.tf){ const ok=htf.data.filter(x=>!x.err), u=ok.filter(x=>x.dir==='up').length, d=ok.filter(x=>x.dir==='down').length;
     add('상위 봉', u, d, ok.map(x=>`${TF_NAME[x.tf]} ${x.dir==='up'?'↑':x.dir==='down'?'↓':'→'}`).join(' ')); }
   // 3 다이버전스
   { const live=divItems.filter(d=>d.state!=='invalid'); let l=0,s=0; const w=[];
@@ -1213,6 +1232,106 @@ function renderCombo(P, divItems){
     if(z && z.inside){ const key=state.sym+state.tf+R.side+Math.round(z.lo/(P.A||1)); if(!comboSeen.has(key)){ comboSeen.add(key);
       showAlert(`⚖️ <b>${R.side==='long'?'롱':'숏'} 진입 구간 도착</b> · ${state.sym} (${R.side==='long'?'롱':'숏'} 우위 ${Math.abs(R.diff).toFixed(1)}점)<br>${fmt(z.lo)} ~ ${fmt(z.hi)} · 손절 ${fmt(z.sl)} · 목표 ${fmt(z.tp1)}<br><span style="opacity:.8">반응 확인 후 진입하세요</span>`, R.side==='long'?'good':true); } } }
 }
+
+/* ==================== 자동 백테스트 ==================== */
+const BT={running:false,cancel:false};
+function comboAt(C, t, W){
+  const sl=C.slice(Math.max(0,t+1-W), t+1), saved=state.candles, savedNext=state.nextTop;
+  state.candles=sl; state.btRun=true;
+  try{
+    const P=buildPlans(sl), last=sl.length-1, latest={};
+    P.divs.filter(d=>divOn(d)&&last-d.i2<=20).forEach(d=>latest[d.src]=d);
+    const items=Object.values(latest).map(d=>({...d,...divStatus(d,sl,P.rsS)}));
+    state.nextTop=on('tg_next')?rankNext(P):[];
+    return comboAnalyze(P, items);
+  } finally { state.candles=saved; state.nextTop=savedNext; state.btRun=false; }
+}
+async function runBacktest(){
+  if(BT.running){ BT.cancel=true; return; }
+  const C=state.candles.slice(0,-1), n=C.length, N=+$('btN').value, W=1500, fee=0.001;
+  if(n<400){ $('btOut').innerHTML='<div class="err">데이터가 부족해요 (최소 400봉)</div>'; return; }
+  const start=Math.max(300, n-N);
+  BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지';
+  $('btProg').innerHTML='<div class="prog"><div id="btBar"></div></div><div class="sub" id="btTxt"></div>';
+  const trades=[]; let pos=null; const t0=Date.now();
+  const exitCheck=(b,j)=>{   // 손절 먼저 (보수적)
+    const L=pos.side==='long';
+    let px=null, why=null;
+    if(L ? b.l<=pos.sl : b.h>=pos.sl){ px=L?Math.min(b.o,pos.sl):Math.max(b.o,pos.sl); why='손절'; }
+    else if(L ? b.h>=pos.tp : b.l<=pos.tp){ px=L?Math.max(Math.min(b.o,Infinity),pos.tp):Math.min(b.o,pos.tp); if(L&&b.o>pos.tp) px=b.o; if(!L&&b.o<pos.tp) px=b.o; why='목표'; }
+    else if(j-pos.ei>=100){ px=b.c; why='시간'; }
+    if(px==null) return false;
+    const dir=L?1:-1, pctR=dir*(px/pos.entry-1)-fee, risk=Math.abs(pos.entry-pos.sl)/pos.entry;
+    trades.push({...pos, exit:px, xi:j, xt:C[j].t, why, pct:pctR*100, R:pctR/risk});
+    pos=null; return true;
+  };
+  for(let t=start;t<n-1;t++){
+    if(BT.cancel) break;
+    const b=C[t+1];
+    if(pos){ exitCheck(b,t+1); }
+    else {
+      const R=comboAt(C,t,W), z=R.side==='long'?R.zL:R.side==='short'?R.zS:null;
+      if(z){
+        const L=R.side==='long'; let fill=null;
+        if(L && b.l<=z.hi){ fill=Math.min(b.o,z.hi); }
+        if(!L && b.h>=z.lo){ fill=Math.max(b.o,z.lo); }
+        if(fill!=null && (L?fill>z.sl:fill<z.sl) && (L?z.tp1>fill:z.tp1<fill)){
+          pos={side:R.side, entry:fill, sl:z.sl, tp:z.tp1, ei:t+1, et:C[t+1].t, score:R.diff};
+          exitCheck(b,t+1);
+        }
+      }
+    }
+    if((t-start)%4===0){
+      const pr=(t-start+1)/(n-1-start);
+      $('btBar').style.width=(pr*100).toFixed(1)+'%';
+      const el=(Date.now()-t0)/1000; $('btTxt').textContent=`${Math.round(pr*100)}% · 거래 ${trades.length}건 · 남은 시간 약 ${Math.max(0,Math.round(el/pr-el))}초`;
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }
+  if(pos){ const b=C[n-1]; const dir=pos.side==='long'?1:-1, pctR=dir*(b.c/pos.entry-1)-fee, risk=Math.abs(pos.entry-pos.sl)/pos.entry;
+    trades.push({...pos, exit:b.c, xi:n-1, xt:C[n-1].t, why:'진행 중', pct:pctR*100, R:pctR/risk, open:true}); }
+  BT.running=false; $('btRun').textContent='▶ 실행';
+  state.bt={trades, sym:state.sym, tf:state.tf, from:C[start].t, to:C[n-1].t, bars:n-1-start, cancelled:BT.cancel};
+  $('btProg').innerHTML=BT.cancel?'<div class="sub">중지됨 · 그때까지 결과</div>':'';
+  showBT(); drawChart();
+}
+function showBT(){
+  const B=state.bt; if(!B) return;
+  const T=B.trades.filter(x=>!x.open), w=T.filter(x=>x.R>0), l=T.filter(x=>x.R<=0);
+  const sumR=T.reduce((s,x)=>s+x.R,0), gp=w.reduce((s,x)=>s+x.R,0), gl=-l.reduce((s,x)=>s+x.R,0);
+  let eq=0,pk=0,dd=0; const curve=[0]; T.forEach(x=>{ eq+=x.R; pk=Math.max(pk,eq); dd=Math.max(dd,pk-eq); curve.push(eq); });
+  const side=s=>{ const a=T.filter(x=>x.side===s), ww=a.filter(x=>x.R>0).length; return a.length?`${a.length}건 · 승률 ${Math.round(ww/a.length*100)}% · ${a.reduce((s,x)=>s+x.R,0).toFixed(1)}R`:'없음'; };
+  const hold=T.length?T.reduce((s,x)=>s+(x.xi-x.ei),0)/T.length:0;
+  const intraday=!['1d','1w','1M'].includes(B.tf);
+  const dt=t=>{ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()}${intraday?` ${d.getHours()}시`:''}`; };
+  const d0=new Date(B.from), d1=new Date(B.to);
+  $('btOut').innerHTML=`<div class="note">${B.sym} · ${B.tf} · ${d0.getFullYear()%100}.${d0.getMonth()+1}.${d0.getDate()} ~ ${d1.getFullYear()%100}.${d1.getMonth()+1}.${d1.getDate()} (${B.bars}봉)</div>
+    ${!T.length?'<div class="note">이 기간엔 조건에 맞는 거래가 없었어요. 기간을 늘려보세요.</div>':`
+    <div class="bts">
+      <div class="stat"><div class="sub">거래</div><div class="v">${T.length}건</div></div>
+      <div class="stat"><div class="sub">승률</div><div class="v">${Math.round(w.length/T.length*100)}%</div></div>
+      <div class="stat"><div class="sub">누적</div><div class="v" style="color:${sumR>=0?'var(--long)':'var(--short)'}">${sumR>=0?'+':''}${sumR.toFixed(1)}R</div></div>
+      <div class="stat"><div class="sub">평균</div><div class="v">${(sumR/T.length).toFixed(2)}R</div></div>
+      <div class="stat"><div class="sub">손익비(PF)</div><div class="v">${gl?(gp/gl).toFixed(2):'∞'}</div></div>
+      <div class="stat"><div class="sub">최대 낙폭</div><div class="v" style="color:var(--short)">-${dd.toFixed(1)}R</div></div>
+    </div>
+    <div class="note">1R = 진입~손절 거리. 매번 시드의 1%를 걸었다면 누적 ${sumR>=0?'+':''}${sumR.toFixed(1)}% 정도예요. 평균 보유 ${hold.toFixed(0)}봉</div>
+    <div class="note">🟢 롱: ${side('long')}<br>🔴 숏: ${side('short')}</div>
+    <canvas id="btEq"></canvas>
+    <details class="tl"><summary class="sub">최근 거래 ${Math.min(15,B.trades.length)}건 보기</summary>
+      ${B.trades.slice(-15).reverse().map(x=>`<div class="r"><span>${x.side==='long'?'🟢':'🔴'} ${dt(x.et)} ${fmt(x.entry)} → ${fmt(x.exit)} <span class="sub">${x.why}</span></span><b style="color:${x.R>=0?'var(--long)':'var(--short)'}">${x.R>=0?'+':''}${x.R.toFixed(2)}R</b></div>`).join('')}
+    </details>
+    <div class="note">과거 성적이 미래를 보장하지 않아요. 표본이 30건 미만이면 우연일 가능성이 커요. ${B.cancelled?'(중간에 중지한 결과)':''}</div>`}`;
+  const cv=$('btEq'); if(!cv||!cv.getContext||curve.length<2) return;
+  const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight; cv.width=W*dpr; cv.height=H*dpr;
+  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  const mn=Math.min(0,...curve), mx=Math.max(0,...curve), yy=v=>H-8-(v-mn)/((mx-mn)||1)*(H-16), xx=i=>4+i/(curve.length-1)*(W-8);
+  g.strokeStyle='#334155'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(0,yy(0)); g.lineTo(W,yy(0)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle=curve.at(-1)>=0?'#16c784':'#ea3943'; g.lineWidth=2; g.beginPath(); curve.forEach((v,i)=>i?g.lineTo(xx(i),yy(v)):g.moveTo(xx(i),yy(v))); g.stroke();
+  g.fillStyle='#8a93a6'; g.font='10px sans-serif'; g.fillText('누적 R',6,12);
+}
+$('btRun').onclick=runBacktest;
+function idxOfTime(t){ const c=state.candles; let a=0,b=c.length-1; while(a<b){ const m=(a+b)>>1; if(c[m].t<t) a=m+1; else b=m; } return c[a]&&c[a].t===t?a:-1; }
 
 /* ---------- 상위 봉 확인 ---------- */
 const TF_ORDER=['1m','3m','5m','15m','30m','45m','1h','4h','1d','1w','1M'];
@@ -1528,6 +1647,19 @@ function drawChart(){
       });
       g.font='10px sans-serif';
     }
+  }
+  // 백테스트 매매 표시
+  if(on('tg_btchart') && state.bt && state.bt.sym===state.sym && state.bt.tf===state.tf){
+    state.bt.trades.forEach(x=>{
+      const ei=idxOfTime(x.et), xi=idxOfTime(x.xt); if(ei<0||xi<0||xi<off||ei>=off+N) return;
+      const L=x.side==='long', win=x.R>0, x1=xOf(ei), x2=xOf(xi);
+      g.strokeStyle=win?'rgba(74,222,128,.9)':'rgba(248,113,113,.9)'; g.lineWidth=1.5; g.setLineDash([3,2]);
+      g.beginPath(); g.moveTo(x1,y(x.entry)); g.lineTo(x2,y(x.exit)); g.stroke(); g.setLineDash([]); g.lineWidth=1;
+      g.fillStyle=L?'#22c55e':'#ef4444'; g.beginPath();
+      if(L){ g.moveTo(x1,y(x.entry)); g.lineTo(x1-5,y(x.entry)+8); g.lineTo(x1+5,y(x.entry)+8); } else { g.moveTo(x1,y(x.entry)); g.lineTo(x1-5,y(x.entry)-8); g.lineTo(x1+5,y(x.entry)-8); }
+      g.fill();
+      g.fillStyle=win?'#4ade80':'#f87171'; g.beginPath(); g.arc(x2,y(x.exit),3.5,0,Math.PI*2); g.fill();
+    });
   }
   // 통합 진입 구간 띠
   if(on('tg_combo') && on('tg_combochart') && state.combo){
