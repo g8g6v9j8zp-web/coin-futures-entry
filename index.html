@@ -59,6 +59,9 @@ canvas{width:100%;height:500px;touch-action:pan-y;display:block;border-radius:10
 .fr select{padding:5px 8px;font-size:13px}
 .fr .row{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}
 .fr .row:last-child{border-bottom:none}
+.vs{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border:1px solid #334155;font-size:14px;line-height:1.6}
+.vs .it{padding:4px 0;border-bottom:1px dashed var(--line)}.vs .it:last-child{border-bottom:none}
+.vs .bu{color:var(--long);font-weight:700}.vs .be{color:var(--short);font-weight:700}.vs .weak{color:var(--sub);font-weight:700}
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -115,6 +118,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div id="patBox"></div>
   <div id="nextBox"></div>
   <div id="fracBox"></div>
+  <div id="vsaBox"></div>
 </section>
 
 <section class="card">
@@ -151,6 +155,11 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="gt">프랙탈</div>
     <div class="chips">
       <label><input type="checkbox" id="tg_frac" checked>과거 비슷한 구간 🧬</label>
+    </div>
+    <div class="gt">VSA (거래량-봉 분석)</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_vsa" checked>VSA 신호 ▲▼</label>
+      <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
     </div>
     <div class="gt">안전장치</div>
     <div class="chips">
@@ -724,6 +733,99 @@ function fractalSearch(c, L){
   });
   return {L,F,matches};
 }
+/* ==================== VSA (Tom Williams, Volume Spread Analysis) ====================
+   봉 하나 = 스프레드(고가-저가) + 종가 위치 + 거래량
+   거래량 '적음' = 직전 2개 봉보다 적음 (책의 기준), '많음' = 최근 20봉 평균의 1.5배 이상
+   스프레드 '좁음' = 평균의 0.7배 미만, '넓음' = 1.3배 초과
+   노 디맨드·업스러스트·테스트는 '배경'이 맞을 때만 진짜 (책에서 가장 강조한 규칙)
+   마지막(진행 중인) 봉은 판정하지 않음 */
+const VSA_INFO={
+  eorm:['상승 끝 (천장)','bear',1,'큰 상승 뒤 신고가에서 좁은 양봉 + 큰 거래량 → 세력이 매수세에 물량 넘김'],
+  toprev:['천장 2봉 반전','bear',1,'장대양봉 다음 봉이 그 저점 아래로 장대음봉 → 약세'],
+  ut:['업스러스트','bear',1,'위로 올렸다가 아래쪽에서 마감 → 손절 털고 매수 유인한 속임수 상승'],
+  supply:['공급 출현','bear',1,'양봉인데 거래량 크고 위에서 못 닫음 → 매도 물량이 받치는 중'],
+  failtest:['실패한 테스트','bear',1,'테스트 다음 봉이 하락 → 세력이 테스트를 보고도 안 삼, 약세'],
+  nd:['노 디맨드','bear',0,'좁은 양봉 + 직전 2봉보다 적은 거래량 → 세력이 오름에 참여 안 함'],
+  toptail:['윗꼬리 약세','bear',0,'장중 직전 종가 위로 올렸다 무너진 음봉 → 숨은 업스러스트'],
+  so:['셰이크아웃','bull',1,'크게 밀었다가 위쪽에서 마감 + 거래량 증가 → 손절 털고 올리기'],
+  sv:['스토핑 볼륨','bull',1,'하락 끝 신저가에서 큰 거래량 + 저가에서 떨어져 마감 → 세력이 받기 시작'],
+  botrev:['바닥 2봉 반전','bull',1,'장대음봉 다음 봉이 그 고점 위로 장대양봉 → 강세'],
+  retest:['고거래량 재시험 성공','bull',1,'스토핑/셰이크아웃 가격대로 다시 왔는데 거래량 절반 이하 → 물량 소화, 매수 자리'],
+  test:['테스트','bull',0,'눌렀다가 위쪽에서 마감 + 적은 거래량 → 팔 사람 없음 확인'],
+  ns:['노 서플라이','bull',0,'좁은 음봉 + 직전 2봉보다 적은 거래량 → 매도 압력 없음'],
+};
+const VSA_SHORT={eorm:'천장',toprev:'반전',ut:'UT',supply:'공급',failtest:'실패T',nd:'ND',toptail:'윗꼬리',so:'셰이크',sv:'스토핑',botrev:'반전',retest:'재시험',test:'T',ns:'NS'};
+function analyzeVSA(c, e50){
+  const n=c.length, last=n-2, out={sigs:[],lines:[],tr:new Int8Array(n),trMode:0,trStart:0};
+  if(n<60) return out;
+  const atrS=atrSeries(c), sp=c.map(k=>k.h-k.l), v=c.map(k=>k.v||0);
+  const spA=new Array(n).fill(0), vA=new Array(n).fill(0);
+  let s1=0,s2=0; for(let i=0;i<20;i++){ s1+=sp[i]; s2+=v[i]; }
+  for(let i=20;i<n;i++){ spA[i]=s1/20; vA[i]=s2/20; s1+=sp[i]-sp[i-20]; s2+=v[i]-v[i-20]; }
+  let lastMajor=null; const sigAt={};
+  for(let i=22;i<=last;i++){
+    const k=c[i], p=c[i-1], s=sp[i], A=atrS[i]||s||1, sa=spA[i]||s||1, va=vA[i]||v[i]||1;
+    const up=k.c>p.c, dn=k.c<p.c, cp=s>0?(k.c-k.l)/s:0.5;
+    const narrow=s<0.7*sa, wide=s>1.3*sa, lowV=v[i]<v[i-1]&&v[i]<v[i-2], hiV=v[i]>=1.5*va, ultra=v[i]>=2.2*va;
+    let mxH=-Infinity,mnL=Infinity; for(let j=i-20;j<i;j++){ if(c[j].h>mxH)mxH=c[j].h; if(c[j].l<mnL)mnL=c[j].l; }
+    const freshHi=k.h>mxH, freshLo=k.l<mnL, rose=p.c-mnL>=3*A, fell=mxH-p.c>=3*A;
+    const bg = lastMajor && i-lastMajor.i<=20 ? lastMajor.side : (e50[i]!=null ? (k.c<e50[i]?'bear':'bull') : null);
+    const prevSig=sigAt[i-1];
+    let id=null;
+    // --- 약세
+    if(up && freshHi && rose && ultra && (narrow || cp<0.7)) id='eorm';
+    else if(p.c>c[i-2].c && sp[i-1]>1.2*spA[i-1] && (p.c-p.l)/(sp[i-1]||1)>=0.7 && wide && dn && k.l<p.l && cp<=0.3 && rose) id='toprev';
+    else if(k.h>p.h && k.h>=mxH-0.3*A && cp<=0.25 && s>=0.9*sa) id='ut';
+    else if(up && hiV && (narrow || cp<0.6) && rose) id='supply';
+    else if(prevSig && prevSig.id==='test' && dn && cp<=0.4) id='failtest';
+    else if(up && narrow && cp<=0.65 && lowV) id='nd';
+    else if(dn && bg==='bear' && (k.h-p.c)>=0.5*s && cp<=0.35) id='toptail';   // 약세 배경에서만
+    // --- 강세
+    else if(k.l<p.l && k.l<=mnL+0.3*A && cp>=0.7 && s>=1.1*sa && v[i]>=1.2*va) id='so';
+    else if((dn||cp<0.5) && freshLo && fell && hiV && cp>=0.4) id='sv';
+    else if(p.c<c[i-2].c && sp[i-1]>1.2*spA[i-1] && (p.c-p.l)/(sp[i-1]||1)<=0.3 && wide && up && k.h>p.h && cp>=0.7 && fell) id='botrev';
+    else if(cp>=0.65 && (Math.min(k.o,k.c)-k.l)>=0.4*s && k.l<=p.l && (lowV || v[i]<0.8*va)) id='test';
+    else if(dn && narrow && cp>=0.35 && lowV) id='ns';
+    if(!id) continue;
+    const [nm,side,major]=VSA_INFO[id];
+    // 배경 규칙: 노 디맨드·업스러스트는 약세 배경, 테스트는 강세 배경에서만 진짜
+    let real=true;
+    if(id==='nd'||id==='ut'||id==='toptail') real = bg!=='bull';
+    if(id==='test'||id==='ns') real = bg!=='bear';
+    const sg={i,id,side,major:!!major,real,bg};
+    out.sigs.push(sg); sigAt[i]=sg;
+    if(major && real) lastMajor={i,side};
+    // 고거래량 자리(스토핑·셰이크아웃·바닥반전) → 나중에 저거래량으로 돌아오는지 감시
+    if(id==='sv'||id==='so'||id==='botrev'){
+      const lo=Math.min(k.l,p.l), zh=lo+0.5*Math.max(s,sp[i-1]), vRef=Math.max(v[i],id==='botrev'?v[i-1]:0);
+      let done=false;
+      for(let j=i+2;j<=Math.min(last,i+80);j++){
+        const b=c[j];
+        if(b.c<lo-0.3*(atrS[j]||A)){ out.lines.push({i,j,p:lo,st:'broken'}); done=true; break; }
+        if(b.l<=zh && b.l>=lo-0.5*(atrS[j]||A) && v[j]<=0.5*vRef && b.c>=lo){
+          out.lines.push({i,j,p:lo,st:'ok'}); out.sigs.push({i:j,id:'retest',side:'bull',major:true,real:true,ref:i}); done=true; break; }
+      }
+      if(!done && last-i<80) out.lines.push({i,j:null,p:lo,hi:zh,vRef,st:'wait'});
+    }
+  }
+  out.sigs.sort((a,b)=>a.i-b.i);
+  // 간단 추세 규칙: 종가가 직전 종가보다 높으면 상승 유지, 반대 봉 1개 허용, 같은 가격 봉 무시
+  let mode=0, opp=0, start=0;
+  for(let i=1;i<=last;i++){
+    const d=c[i].c-c[i-1].c, A=atrS[i]||sp[i]||1;
+    if(Math.abs(d)>=0.03*A){
+      const dir=d>0?1:-1;
+      if(mode===0){ mode=dir; start=i; opp=0; }
+      else if(dir===mode) opp=0;
+      else if(opp===0) opp=1;
+      else { mode=dir; start=i; opp=0; }
+    }
+    out.tr[i]=mode;
+  }
+  out.trMode=mode; out.trStart=start;
+  return out;
+}
+
 function LN2(a,b){ return i=>a.p+(b.p-a.p)*(i-a.i)/(b.i-a.i); }
 // 상위 봉·추세·다이버전스로 가능성 보정 후 상위 3개
 function rankNext(P){
@@ -821,13 +923,14 @@ function buildPlans(c){
   const divs=findDivergences(c, rsS, e50, 'rsi', RLO+5, RHI-5).concat(findDivergences(c, obvS, e50, 'obv', null, null)).sort((a,b)=>a.i2-b.i2);
   const pats=findPatterns(c);
   const next=predictNext(c, pats);
+  const vsa=analyzeVSA(c, e50);
   const frac=on('tg_frac') ? fractalSearch(c, +(load('fracLen')||60)) : null;
   let mas=null;
   if(FL){
     mas=FL_MA.map(([p,col,w])=>[p,sma(cl,p),col,w]);
     mas.forEach(([p,arr])=>{ const v=arr.at(-1); if((p===200||p===400) && v!=null && Math.abs(price-v)<=0.5*A) why.push(`${p}선 근처 (${fmt(v)}) → 반응 나오는 자리, 닿은 뒤 확인하고 진입`); });
   }
-  return { frac, next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  return { vsa, frac, next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
 
 const patOn=pt=>$('tg_pat').checked;
@@ -836,7 +939,7 @@ const patOn=pt=>$('tg_pat').checked;
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
 const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
-const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac'];
+const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac','tg_vsa','tg_vsatr'];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if((id==='tg_flight'||id==='tg_frac')&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
@@ -873,6 +976,34 @@ function checkPatAlerts(pats){
     if(pt.status==='confirmed') showAlert(`📐 <b>${patName(pt)} ${pt.dir==='bull'?'상단 돌파 → 롱':'하단 이탈 → 숏'}</b> · ${state.sym}<br>돌파가 ${fmt(pt.bp)} · 목표 ${fmt(pt.target)}`, 'good');
     else if(pt.status==='failed') showAlert(`❌ <b>${patName(pt)} 무효</b> · ${state.sym}<br>예상과 반대로 깨졌어요. 이 패턴 보고 잡은 포지션은 정리하세요.`);
   });
+}
+
+/* ---------- VSA 카드 ---------- */
+const vsaSeen=new Set();
+function renderVSA(P){
+  const box=$('vsaBox'), V=P.vsa, c=state.candles, last=c.length-2;
+  if(!V || (!on('tg_vsa') && !on('tg_vsatr'))){ box.innerHTML=''; return; }
+  let html='<div class="vs"><b>📊 VSA (거래량-봉 분석)</b>';
+  if(on('tg_vsa')){
+    const recent=V.sigs.filter(s=>last-s.i<=12).slice(-5).reverse();
+    const mj=V.sigs.filter(s=>s.major&&s.real&&last-s.i<=20).at(-1);
+    html+=`<br>배경: ${mj?`<span class="${mj.side==='bull'?'bu':'be'}">${mj.side==='bull'?'강세':'약세'}</span> <span class="sub">(${last-mj.i}봉 전 ${VSA_INFO[mj.id][0]})</span>`:'<span class="sub">최근 20봉 안에 큰 신호 없음</span>'}`;
+    if(!recent.length) html+='<div class="it sub">최근 12봉 안에 VSA 신호 없음</div>';
+    recent.forEach(s=>{ const [nm,,,desc]=VSA_INFO[s.id]; const cls=!s.real?'weak':s.side==='bull'?'bu':'be';
+      html+=`<div class="it"><span class="${cls}">${s.side==='bull'?'▲':'▼'} ${nm}</span> <span class="sub">${last-s.i===0?'방금 마감한 봉':(last-s.i)+'봉 전'}</span><br><span style="font-size:13px">${desc}</span>${!s.real?'<br><span class="sub" style="font-size:12px">⚠️ 배경이 반대라 약한 신호 (책: 배경이 맞을 때만 진짜)</span>':''}</div>`; });
+    const waits=V.lines.filter(l=>l.st==='wait').slice(-2);
+    waits.forEach(l=>{ html+=`<div class="it">🎯 <b>재시험 대기</b> ${fmt(l.p)} ~ ${fmt(l.hi)}<br><span style="font-size:13px">${last-l.i}봉 전 큰 거래량 자리. 이 가격대로 내려왔을 때 거래량이 그때의 절반 이하면 물량 소화 → 매수 자리</span></div>`; });
+    // 알림: 방금 마감한 봉의 중요한 신호
+    if(on('tg_alert')) V.sigs.filter(s=>s.i===last && s.real && (s.major||s.id==='failtest')).forEach(s=>{
+      const key=state.sym+state.tf+s.id+c[s.i].t; if(vsaSeen.has(key)) return; vsaSeen.add(key);
+      showAlert(`📊 <b>VSA ${VSA_INFO[s.id][0]}</b> · ${state.sym}<br>${VSA_INFO[s.id][3]}`, s.side==='bull'?'good':true);
+    });
+  }
+  if(on('tg_vsatr')){
+    const m=V.trMode, len=last-V.trStart+1;
+    html+=`<div class="it">📐 간단 추세 규칙: ${m===1?'<span class="bu">상승 유지</span>':m===-1?'<span class="be">하락 유지</span>':'판단 전'} <span class="sub">(${len}봉째 · 반대 봉 1개까지 허용, 2개 연속이면 전환)</span></div>`;
+  }
+  box.innerHTML=html+'</div>';
 }
 
 /* ---------- 상위 봉 확인 ---------- */
@@ -956,6 +1087,7 @@ function render(){
   const items=Object.values(latest).sort((a,b)=>b.i2-a.i2).map(d=>({...d,...divStatus(d,c,P.rsS)}));
   checkAlerts(items);
   checkPatAlerts(P.pats);
+  renderVSA(P);
   state.nextTop = on('tg_next') ? rankNext(P) : [];
   { const fb=$('fracBox'), FR=P.frac;
     if(!on('tg_frac') || !FR) fb.innerHTML='';
@@ -1158,6 +1290,35 @@ function drawChart(){
     else [[P.e20,'#f0b90b'],[P.e50,'#3b82f6'],[P.e200,'#a855f7']].forEach(([arr,col])=>{
       line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col);
     });
+  }
+  // VSA: 간단 추세 띠, 재시험 선, 신호 표시
+  if(P.vsa){
+    const V=P.vsa;
+    if(on('tg_vsatr')){ buckets.forEach((k,i)=>{ const m=V.tr[k.last]; if(!m) return; g.fillStyle=m>0?'rgba(59,130,246,.8)':'rgba(239,68,68,.8)'; g.fillRect(i*cw,PH-3,Math.max(cw,1),3); }); }
+    if(on('tg_vsa')){
+      V.lines.forEach(l=>{
+        const end=l.j==null?state.candles.length-1:l.j; if(end<off||l.i>=off+N) return;
+        const yy=y(l.p), x1=xOf(l.i), x2=l.j==null?PWc:xOf(end);
+        g.strokeStyle=l.st==='ok'?'#22c55e':l.st==='wait'?'#86efac':'#64748b'; g.lineWidth=1.2; g.setLineDash([4,3]);
+        g.beginPath(); g.moveTo(x1,yy); g.lineTo(x2,yy); g.stroke(); g.setLineDash([]); g.lineWidth=1;
+        if(l.st==='wait'){ g.fillStyle='#86efac'; g.font='9px sans-serif'; g.fillText('재시험 대기',Math.max(2,x2-52),yy+11); }
+      });
+      const many=cw<3;
+      V.sigs.forEach(s=>{
+        if(s.i<off||s.i>=off+N) return;
+        if(many && !(s.major&&s.real)) return;
+        const k=state.candles[s.i], x=xOf(s.i), bull=s.side==='bull';
+        const col=!s.real?'#64748b':bull?'#22c55e':'#ef4444', sz=s.major?5:3.5;
+        const yy=bull?y(k.l)+4:y(k.h)-4;
+        g.fillStyle=col; g.beginPath();
+        if(bull){ g.moveTo(x,yy); g.lineTo(x-sz,yy+sz*1.6); g.lineTo(x+sz,yy+sz*1.6); }
+        else { g.moveTo(x,yy); g.lineTo(x-sz,yy-sz*1.6); g.lineTo(x+sz,yy-sz*1.6); }
+        g.fill();
+        if(cw>=7 || (s.major&&s.real&&cw>=2.5)){ g.font=(s.major?'bold ':'')+'9px sans-serif'; const t=VSA_SHORT[s.id];
+          g.fillText(t,x-g.measureText(t).width/2,bull?yy+sz*1.6+10:yy-sz*1.6-3); }
+      });
+      g.font='10px sans-serif';
+    }
   }
   // 오른쪽 예상 구역
   if(NX||FRc){
