@@ -94,6 +94,12 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:2px;vertical-align:middle}
 .dot.on{background:var(--long);box-shadow:0 0 6px var(--long);animation:bl 1.6s infinite}
 @keyframes bl{50%{opacity:.35}}
+.pos{margin-top:10px;padding:12px;border-radius:12px;font-size:14px;line-height:1.7}
+.pos.l{background:rgba(22,199,132,.10);border:1px solid rgba(22,199,132,.6)}.pos.s{background:rgba(234,57,67,.10);border:1px solid rgba(234,57,67,.6)}
+.pos .pl{font-size:24px;font-weight:800}
+.pos input{width:100%;padding:6px}
+.ph{font-size:13px;margin-top:10px}.ph .r{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line)}
+.gauge{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0;background:#1c2230}.gauge .gl{background:var(--long)}.gauge .gs{background:var(--short)}
 .loading{opacity:.5;pointer-events:none}
 </style>
 </head>
@@ -125,6 +131,21 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div><div class="sub" id="symLbl">-</div><div class="price" id="price">-</div></div>
   </div>
   <div id="vsaBox"></div>
+</section>
+
+<section class="card" id="paperCard">
+  <div class="row" style="justify-content:space-between"><b style="font-size:16px">🧪 모의 매매</b><span class="sub">실제 돈 X · 연습용</span></div>
+  <div class="row" style="margin-top:10px">
+    <button id="pLongBtn" style="flex:1;background:var(--long);color:#05160f;font-weight:800;border:none;padding:14px;font-size:16px">🟢 롱 진입</button>
+    <button id="pShortBtn" style="flex:1;background:var(--short);color:#fff;font-weight:800;border:none;padding:14px;font-size:16px">🔴 숏 진입</button>
+  </div>
+  <div class="row" style="margin-top:8px;font-size:13px;gap:6px">
+    <span class="sub">금액</span><input id="pAmt" type="number" inputmode="decimal" value="100" style="width:80px;padding:6px">
+    <span class="sub">USDT ×</span><input id="pLev" type="number" inputmode="decimal" value="10" style="width:56px;padding:6px"><span class="sub">배</span>
+  </div>
+  <div class="note">누르면 지금 가격으로 진입해요. 손절·목표는 VSA 진입 신호가 있으면 그 값, 없으면 손절 1.5 ATR / 목표 3 ATR로 자동 설정되고, 진입 후 직접 바꿀 수 있어요. 손절·목표에 닿으면 자동 청산돼요.</div>
+  <div id="pOpen"></div>
+  <div id="pHist"></div>
 </section>
 
 <section class="card">
@@ -391,6 +412,73 @@ function showAlert(msg, warn){
 }
 $('alertX').onclick=()=>{ $('alertBar').style.display='none'; };
 
+/* ---------- 모의 매매 ---------- */
+const FEE=0.001;   // 왕복 수수료 0.1%
+let PAPER=(()=>{ try{ return JSON.parse(load('paper')||'{"open":[],"hist":[]}'); }catch(e){ return {open:[],hist:[]}; } })();
+function savePaper(){ store('paper',JSON.stringify(PAPER)); }
+function atrNow(){ const c=state.candles, n=c.length; if(n<20) return 0; let s=0; for(let i=n-15;i<n;i++) s+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c)); return s/15; }
+function paperOpen(side){
+  const c=state.candles; if(!c.length) return;
+  if(PAPER.open.some(p=>p.sym===state.sym)){ alertMsg('이 코인에 이미 열린 모의 포지션이 있어요. 먼저 청산하세요.'); return; }
+  const price=c.at(-1).c, A=atrNow(), L=side==='long', V=state.vsa, last=c.length-2;
+  const e=V&&V.entries?V.entries.filter(x=>x.side===side && x.st==='open' && last-x.i<=30).at(-1):null;
+  let sl, tp, src;
+  if(e && (L? e.stop<price && e.tgt>price : e.stop>price && e.tgt<price)){ sl=e.stop; tp=e.tgt; src='VSA 진입 신호 값'; }
+  else { sl=L?price-1.5*A:price+1.5*A; tp=L?price+3*A:price-3*A; src='ATR 기준 (손절 1.5 / 목표 3)'; }
+  // 진입 당시 VSA 상황 기록 (나중에 복기용)
+  const mj=V?V.sigs.filter(s=>s.major&&s.real&&last-s.i<=20).at(-1):null;
+  const ctx=[mj?`배경 ${mj.side==='bull'?'강세':'약세'}(${VSA_INFO[mj.id][0]})`:'배경 없음', e?`${side==='long'?'롱':'숏'} 진입 신호 있음`:'진입 신호 없이 진입'].join(' · ');
+  PAPER.open.push({id:Date.now(), sym:state.sym, tf:state.tf, side, entry:price, sl, tp, amt:+$('pAmt').value||100, lev:+$('pLev').value||1, t:c.at(-1).t, at:Date.now(), src, ctx});
+  savePaper(); render();
+}
+function plOf(p, px){ const L=p.side==='long', r=(L?1:-1)*(px/p.entry-1)-FEE; return {pct:r*p.lev*100, usdt:p.amt*p.lev*r}; }
+function paperClose(id, px, why){
+  const k=PAPER.open.findIndex(p=>p.id===id); if(k<0) return;
+  const p=PAPER.open[k], pl=plOf(p,px);
+  PAPER.hist.push({...p, exit:px, why, pct:pl.pct, usdt:pl.usdt, closedAt:Date.now()});
+  PAPER.open.splice(k,1); savePaper();
+  if(on('tg_alert')) showAlert(`🧪 <b>모의 ${p.side==='long'?'롱':'숏'} 청산 (${why})</b> · ${p.sym}<br>${fmt(p.entry)} → ${fmt(px)} · <b>${pl.pct>=0?'+':''}${pl.pct.toFixed(2)}%</b> (${pl.usdt>=0?'+':''}${pl.usdt.toFixed(2)} USDT)`, pl.pct>=0?'good':true);
+  render();
+}
+function alertMsg(t){ showAlert(t,true); }
+// 손절·목표 자동 청산: 진입 봉 이후의 고가·저가 + 지금 가격으로 확인
+function paperCheck(){
+  const c=state.candles; if(!c.length) return;
+  PAPER.open.filter(p=>p.sym===state.sym && p.tf===state.tf).forEach(p=>{
+    const L=p.side==='long';
+    let hitSl=false, hitTp=false;
+    for(let i=0;i<c.length;i++){ const k=c[i]; if(k.t<=p.t) continue;
+      if(L? k.l<=p.sl : k.h>=p.sl){ hitSl=true; break; }
+      if(L? k.h>=p.tp : k.l<=p.tp){ hitTp=true; break; } }
+    const now=c.at(-1).c;
+    if(!hitSl && !hitTp){ if(L? now<=p.sl : now>=p.sl) hitSl=true; else if(L? now>=p.tp : now<=p.tp) hitTp=true; }
+    if(hitSl) paperClose(p.id, p.sl, '손절'); else if(hitTp) paperClose(p.id, p.tp, '목표');
+  });
+}
+function renderPaper(){
+  const c=state.candles, now=c.length?c.at(-1).c:0;
+  const mine=PAPER.open.filter(p=>p.sym===state.sym), others=PAPER.open.filter(p=>p.sym!==state.sym);
+  $('pOpen').innerHTML=mine.map(p=>{ const L=p.side==='long', pl=plOf(p,now);
+    return `<div class="pos ${L?'l':'s'}"><div class="row" style="justify-content:space-between"><b>${L?'🟢 롱':'🔴 숏'} ${p.sym} · ${p.lev}배</b><span class="sub">${new Date(p.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})} 진입</span></div>
+      <div class="pl" style="color:${pl.pct>=0?'var(--long)':'var(--short)'}">${pl.pct>=0?'+':''}${pl.pct.toFixed(2)}% <span style="font-size:14px">${pl.usdt>=0?'+':''}${pl.usdt.toFixed(2)} USDT</span></div>
+      진입 <b>${fmt(p.entry)}</b> → 지금 <b>${fmt(now)}</b>${p.tf!==state.tf?` <span class="sub">(${p.tf}봉에서 진입)</span>`:''}
+      <div class="row" style="gap:8px;margin-top:6px"><div style="flex:1"><span class="sub">손절</span><input type="number" inputmode="decimal" value="${+p.sl.toPrecision(8)}" onchange="paperEdit(${p.id},'sl',this.value)"></div>
+      <div style="flex:1"><span class="sub">목표</span><input type="number" inputmode="decimal" value="${+p.tp.toPrecision(8)}" onchange="paperEdit(${p.id},'tp',this.value)"></div></div>
+      <div class="sub" style="font-size:12px;margin-top:4px">${p.src} · 진입 당시: ${p.ctx}</div>
+      <button style="width:100%;margin-top:8px;font-weight:700" onclick="paperClose(${p.id},state.candles.at(-1).c,'수동')">지금 가격으로 청산</button></div>`; }).join('')
+    + (others.length?`<div class="note">다른 코인에 열린 모의 포지션: ${others.map(p=>`${p.side==='long'?'🟢':'🔴'} ${p.sym}`).join(', ')} (그 코인을 열면 확인·자동 청산돼요)</div>`:'');
+  const H=PAPER.hist;
+  if(!H.length){ $('pHist').innerHTML=''; return; }
+  const win=H.filter(x=>x.pct>0).length, tot=H.reduce((s,x)=>s+x.usdt,0), rate=Math.round(win/H.length*100);
+  const dt=t=>{ const d=new Date(t); return `${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  $('pHist').innerHTML=`<div class="ph"><b>📒 모의 매매 기록</b> · ${H.length}건 · 승률 ${rate}% · 합계 <b style="color:${tot>=0?'var(--long)':'var(--short)'}">${tot>=0?'+':''}${tot.toFixed(2)} USDT</b>
+    <div class="gauge"><div class="gl" style="width:${rate}%"></div><div class="gs" style="width:${100-rate}%"></div></div>
+    ${H.slice(-20).reverse().map(x=>`<div class="r"><span>${x.side==='long'?'🟢':'🔴'} ${x.sym} ${dt(x.at)} · ${fmt(x.entry)} → ${fmt(x.exit)} <span class="sub">${x.why}</span><br><span class="sub" style="font-size:11px">${x.ctx||''}</span></span><b style="color:${x.pct>=0?'var(--long)':'var(--short)'};white-space:nowrap">${x.pct>=0?'+':''}${x.pct.toFixed(2)}%</b></div>`).join('')}
+    <button style="width:100%;margin-top:8px;font-size:12px" onclick="if(confirm('모의 매매 기록을 전부 지울까요?')){PAPER.hist=[];savePaper();render();}">기록 초기화</button></div>`;
+}
+window.paperEdit=(id,k,v)=>{ const p=PAPER.open.find(x=>x.id===id); if(!p||!(+v>0)) return; p[k]=+v; savePaper(); render(); };
+window.paperClose=paperClose; window.PAPER=PAPER; window.savePaper=savePaper;
+
 /* ---------- 화면 ---------- */
 const vsaSeen=new Set();
 function renderVSA(){
@@ -461,6 +549,7 @@ function render(){
   $('symLbl').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
   $('price').innerHTML=`${fmt(p)} <span class="sub" style="color:${p>=prev?'var(--long)':'var(--short)'}">${fpct(pct(p,prev))}</span>`;
   renderVSA();
+  paperCheck(); renderPaper();
   drawChart();
 }
 
@@ -515,6 +604,13 @@ function drawChart(){
     g.fillRect(x-cw*0.35,bt,cw*0.7,bh);
   });
   g.lineWidth=1;
+  // 모의 포지션 선
+  PAPER.open.filter(p=>p.sym===state.sym).forEach(p=>{
+    [[p.entry,'#f0b90b','진입'],[p.sl,'#ef4444','손절'],[p.tp,'#22c55e','목표']].forEach(([v,col,t])=>{
+      if(v<lo||v>hi) return; const yy=y(v); g.strokeStyle=col; g.lineWidth=1.3; g.setLineDash(t==='진입'?[]:[6,3]);
+      g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); g.setLineDash([]); g.lineWidth=1;
+      g.fillStyle=col; g.fillRect(PW,yy-8,right,16); g.fillStyle='#0b0e14'; g.font='bold 10px sans-serif'; g.fillText(t+' '+fmt(v),PW+2,yy+3); g.font='10px sans-serif'; });
+  });
   // 현재가
   const now=state.candles.at(-1).c, yn=y(now);
   g.setLineDash([3,3]); g.strokeStyle='#e6e9ef'; g.beginPath(); g.moveTo(0,yn); g.lineTo(PW,yn); g.stroke(); g.setLineDash([]);
@@ -675,6 +771,9 @@ $('go').onclick=run;
 $('sym').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 $('tf').onchange=run;
 $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nBars',$('nBars').value); drawChart(); };
+$('pLongBtn').onclick=()=>paperOpen('long');
+$('pShortBtn').onclick=()=>paperOpen('short');
+['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
 ['tg_vsa','tg_vsaentry','tg_onlyhit','tg_vsatr','tg_alert'].forEach(id=>{
   const v=load('v_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('v_'+id,on(id)?'1':'0'); render(); };
