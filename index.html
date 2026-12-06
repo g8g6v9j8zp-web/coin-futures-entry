@@ -95,7 +95,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <span class="badge b-neu" id="bias">-</span>
   </div>
   <div class="stats">
-    <div class="stat"><div class="sub">RSI(14)</div><div class="v" id="rsi">-</div></div>
+    <div class="stat"><div class="sub" id="rsiLbl">RSI(14)</div><div class="v" id="rsi">-</div></div>
     <div class="stat"><div class="sub">ATR(14)</div><div class="v" id="atr">-</div></div>
     <div class="stat"><div class="sub">추세</div><div class="v" id="trend">-</div></div>
     <div class="stat"><div class="sub">거래량 (현재 봉)</div><div class="v" id="vol">-</div></div>
@@ -118,7 +118,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <summary>⚙️ 기능 켜기/끄기 ▾</summary>
     <div class="gt">차트</div>
     <div class="chips">
-      <label><input type="checkbox" id="tg_ema" checked>이평선 (EMA)</label>
+      <label><input type="checkbox" id="tg_flight" checked>FlightF 세팅</label>
+      <label><input type="checkbox" id="tg_ema" checked>이평선</label>
       <label><input type="checkbox" id="tg_volp" checked>거래량 칸</label>
       <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
       <label><input type="checkbox" id="tg_obvp" checked>OBV 칸</label>
@@ -142,7 +143,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </details>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 패턴선: 초록 = 상승, 빨강 = 하락, 파랑 = 방향 미정 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
+  <div class="note"><span id="maLegend">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200</span> · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 패턴선: 초록 = 상승, 빨강 = 하락, 파랑 = 방향 미정 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
 </section>
 
 
@@ -239,6 +240,13 @@ function ema(arr, p){
   out[p-1]=s/p; for(let i=p;i<arr.length;i++) out[i]=arr[i]*k+out[i-1]*(1-k);
   return out;
 }
+function sma(arr, p){
+  const out=new Array(arr.length).fill(null); let s=0;
+  for(let i=0;i<arr.length;i++){ s+=arr[i]; if(i>=p) s-=arr[i-p]; if(i>=p-1) out[i]=s/p; }
+  return out;
+}
+// FlightF 세팅 이평선: 기간, 색, 두께
+const FL_MA=[[7,'#e5e7eb',1],[20,'#f0b90b',1.2],[50,'#3b82f6',1.2],[100,'#22c55e',1.2],[200,'#a855f7',2],[400,'#fb923c',2],[800,'#ef4444',1.6]];
 function rsi(cl, p=14){
   if(cl.length<=p) return null;
   let g=0,l=0; for(let i=1;i<=p;i++){ const d=cl[i]-cl[i-1]; d>0?g+=d:l-=d; }
@@ -605,7 +613,8 @@ function buildPlans(c){
   const cl=c.map(x=>x.c), price=cl[cl.length-1];
   const e20=ema(cl,20), e50=ema(cl,50), e200=ema(cl,200);
   const E20=e20.at(-1), E50=e50.at(-1), E200=e200.at(-1);
-  const A=atr(c), R=rsi(cl);
+  const FL=on('tg_flight'), RP=FL?11:14, RLO=FL?25:30, RHI=FL?75:70;   // FlightF: RSI 11, 75/25
+  const A=atr(c), R=rsi(cl,RP);
   const lv=levels(c.slice(-1000), A);
   const sup=lv.filter(x=>x.p<price-0.1*A).sort((a,b)=>b.p-a.p);
   const res=lv.filter(x=>x.p>price+0.1*A).sort((a,b)=>a.p-b.p);
@@ -619,7 +628,7 @@ function buildPlans(c){
   const volRatio=qAvg?qPrev/qAvg:1;
   if(volRatio>=2) why.push(`직전 봉 거래량 평균의 ${volRatio.toFixed(1)}배 (${c.at(-2).c>=c.at(-2).o?'매수':'매도'} 쪽 급증)`);
   else if(volRatio<=0.5) why.push('거래량 감소 → 돌파 신뢰도 낮음');
-  if(R!=null){ if(R>=70) why.push('RSI 과매수 → 롱 추격 주의'); else if(R<=30) why.push('RSI 과매도 → 숏 추격 주의'); }
+  if(R!=null){ if(R>=RHI) why.push('RSI 과매수 → 롱 추격 주의'); else if(R<=RLO) why.push('RSI 과매도 → 숏 추격 주의'); }
 
   // 롱
   const sL = sup.find(x=>price-x.p<=4*A);
@@ -645,10 +654,15 @@ function buildPlans(c){
   S.tp3=Math.min(S.tp2-rS, S.entry-4*rS);
   S.risk=rS;
 
-  const rsS=rsiSeries(cl), obvS=obvSeries(c);
-  const divs=findDivergences(c, rsS, e50, 'rsi', 35, 65).concat(findDivergences(c, obvS, e50, 'obv', null, null)).sort((a,b)=>a.i2-b.i2);
+  const rsS=rsiSeries(cl,RP), obvS=obvSeries(c);
+  const divs=findDivergences(c, rsS, e50, 'rsi', RLO+5, RHI-5).concat(findDivergences(c, obvS, e50, 'obv', null, null)).sort((a,b)=>a.i2-b.i2);
   const pats=findPatterns(c);
-  return { pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  let mas=null;
+  if(FL){
+    mas=FL_MA.map(([p,col,w])=>[p,sma(cl,p),col,w]);
+    mas.forEach(([p,arr])=>{ const v=arr.at(-1); if((p===200||p===400) && v!=null && Math.abs(price-v)<=0.5*A) why.push(`${p}선 근처 (${fmt(v)}) → 반응 나오는 자리, 닿은 뒤 확인하고 진입`); });
+  }
+  return { FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
 
 /* ---------- 패턴 켜기/끄기 버튼 만들기 ---------- */
@@ -665,7 +679,7 @@ const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
 const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat',...Object.keys(PATTERNS).map(k=>'tgp_'+k)];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
-  $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); render(); };
+  $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if(id==='tg_flight'&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
 });
 try{ if(load('setOpen')==='1') $('setBox').open=true; $('setBox').addEventListener('toggle',()=>store('setOpen',$('setBox').open?'1':'0')); }catch(e){}
 
@@ -759,6 +773,8 @@ function render(){
   $('symLbl').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
   $('price').innerHTML=`${fmt(P.price)} <span class="sub" style="color:${P.price>=prev?'var(--long)':'var(--short)'}">${fpct(pct(P.price,prev))}</span>`;
   $('rsi').textContent=P.R==null?'-':P.R.toFixed(1);
+  $('rsiLbl').textContent=`RSI(${P.RP})`;
+  $('maLegend').textContent=P.FL?'이평선 7(흰)·20(노랑)·50(파랑)·100(초록)·200(보라)·400(주황)·800(빨강)':'노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200';
   $('atr').textContent=fmt(P.A);
   const cur=state.candles.at(-1).q;
   $('vol').innerHTML=`${fq(cur)} <span class="sub">평균의 ${(P.qAvg?cur/P.qAvg:0).toFixed(1)}배</span>`;
@@ -872,8 +888,8 @@ function drawChart(){
   if(oHi===oLo){ oHi+=1; oLo-=1; }
   const oy=v=>ot+(oHi-v)/(oHi-oLo)*OH;
   const sep=yy=>{ g.strokeStyle='#252c39'; g.lineWidth=1; g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); };
-  const line=(fn,col,ok=()=>true)=>{ g.strokeStyle=col; g.lineWidth=1.2; g.beginPath(); let st=false;
-    buckets.forEach((k,i)=>{ const v=fn(k); if(v==null||!ok(v)) return; const x=i*cw+cw/2; st?g.lineTo(x,v):(g.moveTo(x,v),st=true); }); g.stroke(); g.lineWidth=1; };
+  const line=(fn,col,wd=1.2)=>{ g.strokeStyle=col; g.lineWidth=wd; g.beginPath(); let st=false;
+    buckets.forEach((k,i)=>{ const v=fn(k); if(v==null) return; const x=i*cw+cw/2; st?g.lineTo(x,v):(g.moveTo(x,v),st=true); }); g.stroke(); g.lineWidth=1; };
 
   // 가격 그리드
   g.strokeStyle='#1c2230'; g.lineWidth=1; g.fillStyle='#5d6678'; g.font='10px sans-serif';
@@ -891,10 +907,11 @@ function drawChart(){
   // RSI 칸
   if(showR){
     sep(rt-GAP/2); g.setLineDash([3,3]);
-    [[70,'rgba(234,57,67,.5)'],[50,'#252c39'],[30,'rgba(22,199,132,.5)']].forEach(([v,col])=>{ g.strokeStyle=col; g.beginPath(); g.moveTo(0,ry(v)); g.lineTo(PW,ry(v)); g.stroke(); g.fillStyle='#5d6678'; g.fillText(String(v),PW+4,ry(v)+3); });
+    if(P.FL){ g.fillStyle='rgba(234,57,67,.10)'; g.fillRect(0,rt,PW,ry(P.RHI)-rt); g.fillStyle='rgba(22,199,132,.10)'; g.fillRect(0,ry(P.RLO),PW,rt+RH-ry(P.RLO)); }
+    [[P.RHI,'rgba(234,57,67,.5)'],[50,'#252c39'],[P.RLO,'rgba(22,199,132,.5)']].forEach(([v,col])=>{ g.strokeStyle=col; g.beginPath(); g.moveTo(0,ry(v)); g.lineTo(PW,ry(v)); g.stroke(); g.fillStyle='#5d6678'; g.fillText(String(v),PW+4,ry(v)+3); });
     g.setLineDash([]);
     line(k=>{ const v=P.rsS[k.last]; return v==null?null:ry(v); },'#c084fc');
-    g.fillStyle='#c084fc'; g.fillText('RSI',4,rt+10);
+    g.fillStyle='#c084fc'; g.fillText(`RSI ${P.RP}`,4,rt+10);
   }
   // OBV 칸
   if(showO){
@@ -923,6 +940,7 @@ function drawChart(){
   buckets.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
     g.lineWidth=cw<2?Math.max(cw,0.8):1;
+    if(P.FL && cw>=3) g.strokeStyle=up?'rgba(22,199,132,.4)':'rgba(234,57,67,.4)';   // FlightF: 꼬리 연하게
     g.beginPath(); g.moveTo(x,y(k.h)); g.lineTo(x,y(k.l)); g.stroke();
     if(cw<3) return;
     const bt=y(Math.max(k.o,k.c)), bh=Math.max(1,Math.abs(y(k.o)-y(k.c)));
@@ -930,9 +948,15 @@ function drawChart(){
   });
   g.lineWidth=1;
   // 이평선
-  if(on('tg_ema')) [[P.e20,'#f0b90b'],[P.e50,'#3b82f6'],[P.e200,'#a855f7']].forEach(([arr,col])=>{
-    line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col);
-  });
+  if(on('tg_ema')){
+    if(P.FL && P.mas) P.mas.forEach(([p,arr,col,wd])=>{
+      g.globalAlpha=0.75; line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col,wd); g.globalAlpha=1;
+      if(wd>=2){ const v=arr[off+N-1]; if(v!=null && v>lo && v<hi){ g.fillStyle=col; g.font='bold 9px sans-serif'; g.fillText(String(p),PW-18,y(v)-3); g.font='10px sans-serif'; } }
+    });
+    else [[P.e20,'#f0b90b'],[P.e50,'#3b82f6'],[P.e200,'#a855f7']].forEach(([arr,col])=>{
+      line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col);
+    });
+  }
   // 차트 패턴
   if(on('tg_pat')){
     const n=state.candles.length;
