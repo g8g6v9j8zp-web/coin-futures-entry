@@ -54,6 +54,11 @@ canvas{width:100%;height:500px;touch-action:pan-y;display:block;border-radius:10
 .nx.bull{border-color:rgba(22,199,132,.7)}.nx.bear{border-color:rgba(234,57,67,.7)}
 .nx .lv{font-size:12px;padding:1px 7px;border-radius:10px;margin-left:4px}
 .lv.hi{background:rgba(240,185,11,.2);color:var(--acc)}.lv.mid{background:#1c2230;color:var(--txt)}.lv.lo{background:#1c2230;color:var(--sub)}
+.fr{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border:1px solid #334155;font-size:14px;line-height:1.6}
+.fr .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fr select{padding:5px 8px;font-size:13px}
+.fr .row{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.fr .row:last-child{border-bottom:none}
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -109,6 +114,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div id="divBox"></div>
   <div id="patBox"></div>
   <div id="nextBox"></div>
+  <div id="fracBox"></div>
 </section>
 
 <section class="card">
@@ -141,6 +147,10 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="chips">
       <label><input type="checkbox" id="tg_pat" checked>지난 패턴 표시</label>
       <label><input type="checkbox" id="tg_next" checked>다음 패턴 예측 🔮</label>
+    </div>
+    <div class="gt">프랙탈</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_frac" checked>과거 비슷한 구간 🧬</label>
     </div>
     <div class="gt">안전장치</div>
     <div class="chips">
@@ -684,6 +694,36 @@ function predictNext(c, pats){
   });
   return out;
 }
+/* ==================== 프랙탈: 과거 비슷한 구간 찾기 ====================
+   최근 L봉 종가 모양(평균 0, 표준편차 1로 맞춤)을 과거 모든 구간과 상관계수로 비교
+   유사도 85% 이상, 서로 겹치지 않는 상위 5개 → 그 뒤 F봉(=L/3) 동안 실제 움직임 */
+function fractalSearch(c, L){
+  const n=c.length, F=Math.round(L/3);
+  if(n<L*3+F) return {L,F,matches:[]};
+  const cl=c.map(k=>Math.log(k.c));
+  const cur=cl.slice(n-L); const cm=cur.reduce((s,v)=>s+v,0)/L;
+  let cs=0; const cz=cur.map(v=>{ const d=v-cm; cs+=d*d; return d; }); cs=Math.sqrt(cs);
+  if(!cs) return {L,F,matches:[]};
+  // 과거 구간 끝 e: e+F 가 현재 구간 시작보다 앞이어야 함
+  const lastE=n-L-F-1, res=[];
+  let s1=0,s2=0; for(let i=0;i<L;i++){ s1+=cl[i]; s2+=cl[i]*cl[i]; }
+  for(let e=L-1;e<=lastE;e++){
+    if(e>L-1){ if((e&2047)===0){ s1=0;s2=0; for(let k=e-L+1;k<=e;k++){ s1+=cl[k]; s2+=cl[k]*cl[k]; } } else { const a=cl[e-L], b=cl[e]; s1+=b-a; s2+=b*b-a*a; } }   // 오차 누적 방지
+    const m=s1/L, varr=s2-L*m*m; if(varr<=1e-12) continue;
+    let dot=0; const st=e-L+1; for(let k=0;k<L;k++) dot+=cz[k]*cl[st+k];
+    const r=dot/(Math.sqrt(varr)*cs);
+    if(r>=0.85) res.push({e,r});
+  }
+  res.sort((a,b)=>b.r-a.r);
+  const picked=[];
+  for(const x of res){ if(picked.every(p=>Math.abs(p.e-x.e)>=L/2)) picked.push(x); if(picked.length>=5) break; }
+  const matches=picked.map(x=>{
+    const base=c[x.e].c, path=[]; let mx=0, mn=0;
+    for(let k=1;k<=F;k++){ const r=c[x.e+k].c/base-1; path.push(r); mx=Math.max(mx,c[x.e+k].h/base-1); mn=Math.min(mn,c[x.e+k].l/base-1); }
+    return {e:x.e, t:c[x.e].t, sim:x.r, path, ret:path[F-1], maxUp:mx, maxDn:mn};
+  });
+  return {L,F,matches};
+}
 function LN2(a,b){ return i=>a.p+(b.p-a.p)*(i-a.i)/(b.i-a.i); }
 // 상위 봉·추세·다이버전스로 가능성 보정 후 상위 3개
 function rankNext(P){
@@ -781,12 +821,13 @@ function buildPlans(c){
   const divs=findDivergences(c, rsS, e50, 'rsi', RLO+5, RHI-5).concat(findDivergences(c, obvS, e50, 'obv', null, null)).sort((a,b)=>a.i2-b.i2);
   const pats=findPatterns(c);
   const next=predictNext(c, pats);
+  const frac=on('tg_frac') ? fractalSearch(c, +(load('fracLen')||60)) : null;
   let mas=null;
   if(FL){
     mas=FL_MA.map(([p,col,w])=>[p,sma(cl,p),col,w]);
     mas.forEach(([p,arr])=>{ const v=arr.at(-1); if((p===200||p===400) && v!=null && Math.abs(price-v)<=0.5*A) why.push(`${p}선 근처 (${fmt(v)}) → 반응 나오는 자리, 닿은 뒤 확인하고 진입`); });
   }
-  return { next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  return { frac, next, FL, RP, RLO, RHI, mas, pats, rsS, obvS, divs, qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
 
 const patOn=pt=>$('tg_pat').checked;
@@ -795,10 +836,10 @@ const patOn=pt=>$('tg_pat').checked;
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
 const on=id=>$(id).checked, vpOn=()=>on('tg_vp');
-const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next'];
+const ALL_TG=['tg_ema','tg_volp','tg_rsip','tg_obvp','tg_vp',...TOG,'tg_alert','tg_htf','tg_pat','tg_next','tg_frac'];
 ALL_TG.forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
-  $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if(id==='tg_flight'&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
+  $(id).onchange=()=>{ store(id,on(id)?'1':'0'); if(id==='tg_htf') loadHTF(); if((id==='tg_flight'||id==='tg_frac')&&state.candles.length) state.plans=buildPlans(state.candles); render(); };
 });
 try{ if(load('setOpen')==='1') $('setBox').open=true; $('setBox').addEventListener('toggle',()=>store('setOpen',$('setBox').open?'1':'0')); }catch(e){}
 
@@ -916,6 +957,29 @@ function render(){
   checkAlerts(items);
   checkPatAlerts(P.pats);
   state.nextTop = on('tg_next') ? rankNext(P) : [];
+  { const fb=$('fracBox'), FR=P.frac;
+    if(!on('tg_frac') || !FR) fb.innerHTML='';
+    else {
+      const L=FR.L, sel=`<select id="fracLen">${[30,60,120].map(v=>`<option value="${v}"${v===L?' selected':''}>${v}봉 비교</option>`).join('')}</select>`;
+      const intraday=!['1d','1w','1M'].includes(state.tf);
+      const dt=t=>{ const d=new Date(t); return `${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()}${intraday?` ${d.getHours()}시`:''}`; };
+      let body;
+      if(!FR.matches.length) body=`<span class="sub">유사도 85% 이상인 과거 구간이 없어요. 지금 모양은 과거에 드물었어요.</span>`;
+      else {
+        const ms=FR.matches, up=ms.filter(m=>m.ret>0).length, dn=ms.length-up;
+        const avg=ms.reduce((s,m)=>s+m.ret,0)/ms.length, avgDn=ms.reduce((s,m)=>s+m.maxDn,0)/ms.length, avgUp=ms.reduce((s,m)=>s+m.maxUp,0)/ms.length;
+        const strong=ms.length>=4 && Math.max(up,dn)>=Math.ceil(ms.length*0.8);
+        const verdict=up>dn?(strong?'<b style="color:var(--long)">상승 쪽 우세</b>':'상승 쪽이 조금 많음'):dn>up?(strong?'<b style="color:var(--short)">하락 쪽 우세</b>':'하락 쪽이 조금 많음'):'반반 → 판단 보류';
+        body=`${ms.length}개 중 <b>${up}개 상승</b> · ${dn}개 하락 → ${verdict}<br>
+          ${FR.F}봉 뒤 평균 <b>${fpct(avg*100)}</b> · 도중 평균 최대 상승 ${fpct(avgUp*100)} / 최대 하락 ${fpct(avgDn*100)}
+          ${ms.length<3?'<br><span style="color:var(--acc)">닮은 구간이 적어서 참고 약함</span>':''}
+          <div style="margin-top:6px">${ms.map((m,k)=>`<div class="row"><span>${k+1}. ${dt(m.t)} <span class="sub">유사도 ${(m.sim*100).toFixed(0)}%</span></span><b style="color:${m.ret>=0?'var(--long)':'var(--short)'}">${fpct(m.ret*100)}</b></div>`).join('')}</div>`;
+      }
+      fb.innerHTML=`<div class="fr"><div class="top"><b>🧬 과거 비슷한 구간</b>${sel}</div>
+        <span class="sub">최근 ${L}봉 모양과 닮은 과거 구간 → 그 뒤 ${FR.F}봉 실제 흐름 (차트 오른쪽 가는 선, 노란 굵은 선 = 평균)</span><br>${body}</div>`;
+      $('fracLen').onchange=e=>{ store('fracLen',e.target.value); state.plans=buildPlans(state.candles); render(); };
+    }
+  }
   { const nb=$('nextBox');
     if(!on('tg_next')) nb.innerHTML='';
     else if(!state.nextTop.length) nb.innerHTML='<div class="nx">🔮 <b>다음 패턴 예측</b><br><span class="sub">지금은 만들어지는 중인 뚜렷한 패턴이 없어요</span></div>';
@@ -998,7 +1062,11 @@ function drawChart(){
   const cs=state.candles.slice(off,off+N);
   const right=64, PW=W-right;
   const NX=(on('tg_next') && view.endOff===0 && state.nextTop && state.nextTop.length) ? state.nextTop : null;
-  const PWc = NX ? Math.round(PW*0.75) : PW;   // 예측 경로용 오른쪽 25% 비워둠
+  const FRc=(on('tg_frac') && view.endOff===0 && P.frac && P.frac.matches.length) ? P.frac : null;
+  const PWc = (NX||FRc) ? Math.round(PW*0.75) : PW;   // 예측 경로용 오른쪽 25% 비워둠
+  const HOR = Math.max(NX?Math.max(...NX.map(o=>o.path.at(-1)[0])):0, FRc?FRc.F:0) || 1;
+  const nowP = state.candles.at(-1).c;
+  const FRavg = FRc ? Array.from({length:FRc.F},(_,k)=>FRc.matches.reduce((s,m)=>s+m.path[k],0)/FRc.matches.length) : null;
   // 화면 폭보다 봉이 많으면 1px 단위로 묶어서 그림
   const cols=Math.min(N, Math.floor(PWc));
   const buckets=[];
@@ -1009,6 +1077,7 @@ function drawChart(){
   }
   let lo=Infinity, hi=-Infinity; for(const k of buckets){ if(k.l<lo)lo=k.l; if(k.h>hi)hi=k.h; }
   if(NX) NX[0].path.forEach(([f,p])=>{ if(p<lo)lo=p; if(p>hi)hi=p; });
+  if(FRavg) FRavg.forEach(r=>{ const p=nowP*(1+r); if(p<lo)lo=p; if(p>hi)hi=p; });
   const pad=(hi-lo)*0.05||1; lo-=pad; hi+=pad;
   const cw=PWc/cols;
   const y=v=>PH-(v-lo)/(hi-lo)*PH;
@@ -1090,12 +1159,24 @@ function drawChart(){
       line(k=>{ const v=arr[k.last]; return v==null?null:y(v); },col);
     });
   }
-  // 다음 패턴 예상 경로
-  if(NX){
-    const fx0=PWc, FW=PW-PWc-4, hor=Math.max(...NX.map(o=>o.path.at(-1)[0]))||1, now=state.candles.at(-1).c;
-    const fx=f=>fx0+f/hor*FW;
+  // 오른쪽 예상 구역
+  if(NX||FRc){
+    const fx0=PWc, FW=PW-PWc-4;
+    const fxx=f=>fx0+f/HOR*FW;
     g.strokeStyle='#334155'; g.setLineDash([2,3]); g.beginPath(); g.moveTo(fx0,0); g.lineTo(fx0,PH); g.stroke(); g.setLineDash([]);
     g.fillStyle='#64748b'; g.font='10px sans-serif'; g.fillText('예상 →',fx0+4,12);
+    // 프랙탈: 과거 닮은 구간의 그 뒤 흐름
+    if(FRc){
+      FRc.matches.forEach(m=>{ g.strokeStyle=m.ret>=0?'rgba(74,222,128,.35)':'rgba(248,113,113,.35)'; g.lineWidth=1; g.beginPath(); g.moveTo(fx0,y(nowP));
+        m.path.forEach((r,k)=>g.lineTo(fxx(k+1),y(nowP*(1+r)))); g.stroke(); });
+      g.strokeStyle='#facc15'; g.lineWidth=2.2; g.beginPath(); g.moveTo(fx0,y(nowP)); FRavg.forEach((r,k)=>g.lineTo(fxx(k+1),y(nowP*(1+r)))); g.stroke();
+      const ey=y(nowP*(1+FRavg.at(-1))); g.fillStyle='#facc15'; g.font='bold 9px sans-serif'; g.fillText('평균',Math.min(PW-24,fxx(FRc.F)-22),ey-4); g.font='10px sans-serif'; g.lineWidth=1;
+    }
+  }
+  // 다음 패턴 예상 경로
+  if(NX){
+    const fx0=PWc, FW=PW-PWc-4, now=nowP;
+    const fx=f=>fx0+f/HOR*FW;
     NX.slice().reverse().forEach((o,ri)=>{
       const k=NX.length-1-ri, col=o.dir==='bull'?'#4ade80':'#f87171';
       g.globalAlpha=k===0?1:0.45; g.strokeStyle=col; g.lineWidth=k===0?2:1.3; g.setLineDash([6,4]);
