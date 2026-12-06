@@ -143,8 +143,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="row" style="margin-top:10px">
       <select id="btN" style="flex:1"><option value="300">최근 300봉</option><option value="500" selected>최근 500봉</option><option value="1000">최근 1000봉</option><option value="2000">최근 2000봉</option></select>
       <button id="btRun" style="background:var(--acc);color:#111;font-weight:700;border:none">▶ 실행</button>
-      <button id="btCmp" disabled>🔀 자동 비교</button>
-      <button id="btAna" disabled>🧩 기여도</button>
+      <button id="btCmp">🔀 자동 비교</button>
+      <button id="btAna">🧩 기여도</button>
     </div>
     <div class="row" style="margin-top:8px;font-size:13px">
       <span class="sub">자동 비교 순위:</span>
@@ -1291,10 +1291,13 @@ function comboAt(C, t, W){
 }
 async function runBacktest(){
   if(BT.running){ BT.cancel=true; return; }
+  try{ return await runBacktestInner(); }catch(e){ BT.running=false; $('btRun').textContent='▶ 실행'; $('btProg').innerHTML=`<div class="err">오류: ${e.message}<br>이 화면을 캡처해서 보내주세요.</div>`; }
+}
+async function runBacktestInner(){
   const C=state.candles.slice(0,-1), n=C.length, N=+$('btN').value, W=1500;
   if(n<400){ $('btOut').innerHTML='<div class="err">데이터가 부족해요 (최소 400봉)</div>'; return; }
   const start=Math.max(300, n-N);
-  BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지'; $('btCmp').disabled=true; $('btAna').disabled=true;
+  BT.running=true; BT.cancel=false; $('btRun').textContent='■ 중지';
   $('btProg').innerHTML='<div class="prog"><div id="btBar"></div></div><div class="sub" id="btTxt">과거 판단 계산 중…</div>';
   const J=new Array(n).fill(null), t0=Date.now();
   for(let t=start;t<n-1;t++){
@@ -1306,7 +1309,7 @@ async function runBacktest(){
       await new Promise(r=>setTimeout(r,0));
     }
   }
-  BT.running=false; $('btRun').textContent='▶ 실행'; $('btCmp').disabled=false; $('btAna').disabled=false;
+  BT.running=false; $('btRun').textContent='▶ 실행';
   BT.cache={C,J,start,end:BT.cancel?J.findLastIndex(x=>x):n-1,sym:state.sym,tf:state.tf,cancelled:BT.cancel};
   $('btProg').innerHTML=BT.cancel?'<div class="sub">중지됨 · 그때까지 결과</div>':'';
   state.bt=simulate(BT.cache,CFG); showBT(); drawChart();
@@ -1392,7 +1395,7 @@ function applySimple(keepKeys){
   ['tg_obv_h','tg_rsi_h'].forEach(id=>{ if(!keep.has('div')){ $(id).checked=false; store(id,'0'); } });
   ['tg_flight'].forEach(id=>{});
   if(state.candles.length) state.plans=buildPlans(state.candles);
-  BT.cache=null; $('btCmp').disabled=true; $('btAna').disabled=true;
+  BT.cache=null;
   $('btCmpOut').innerHTML=`<div class="note">✂️ 간단 모드 적용: 추세·상위 봉 + ${[...keep].map(k=>FEATS.find(f=>f[0]===k)[1]).join(' + ')||'(추가 기능 없음)'}<br>설정이 바뀌었으니 ▶ 실행을 다시 눌러 확인해보세요. 되돌리려면 ⚙️ 메뉴의 "전체 모드로 되돌리기".</div>`;
   updModeBtns(); render();
 }
@@ -1401,7 +1404,7 @@ function restoreFull(){
   ALL_TG.forEach(id=>{ const v=snap&&id in snap?snap[id]:true; if(id==='tg_obv_h'&&!snap) return; $(id).checked=v; store(id,v?'1':'0'); });
   store('fullSnap','');
   if(state.candles.length) state.plans=buildPlans(state.candles);
-  BT.cache=null; $('btCmp').disabled=true; $('btAna').disabled=true; updModeBtns(); render();
+  BT.cache=null; updModeBtns(); render();
 }
 function updModeBtns(){ const simple=!!load('fullSnap'); $('modeTxt').textContent=simple?'지금: ✂️ 간단 모드':'지금: 전체 모드'; }
 window.applySimple=applySimple;
@@ -1415,7 +1418,7 @@ function compareAll(){
   }
   const minN=Math.max(10,Math.round((BT.cache.end-BT.cache.start)/50));   // 표본이 너무 적은 조합은 제외
   const wilson=r=>{ const n=r.n,p=r.wr,z=1.64; return n?(p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n):0; };   // 표본 수까지 고려한 '보수적 승률'
-  const mode=$('btSort').value, minWr=+$('btWr').value/100;
+  const mode=$('btSort').value||'wr', minWr=(+$('btWr').value||70)/100;
   const ok=res.filter(r=>r.n>=minN && (mode!=='wr' || (r.sumR>0 && r.wr>=minWr))).sort((a,b)=>mode==='wr'?(wilson(b)-wilson(a))||(b.sumR-a.sumR):b.sumR-a.sumR);
   const hit=res.filter(r=>r.n>=minN && r.sumR>0 && r.wr>=minWr).length;
   const cfgTxt=c=>`${c.entry==='confirm'?'확인 후':'즉시'} · ${c.trendOnly?'추세만':'양방향'} · ${c.thr}점 · 손절 ${c.slBuf}ATR · ${c.tgt==='tp1'?'TP1':'목표 '+c.tgt}`;
@@ -1461,8 +1464,18 @@ function showBT(){
   g.fillStyle='#8a93a6'; g.font='10px sans-serif'; g.fillText('누적 R',6,12);
 }
 $('btRun').onclick=runBacktest;
-$('btCmp').onclick=compareAll;
-$('btAna').onclick=contribution;
+// 자동 비교·기여도: 백테스트 계산이 없거나 다른 코인/봉이면 먼저 계산부터 하고 이어서 실행
+async function needCache(then){
+  const out=$('btCmpOut');
+  if(BT.running){ out.innerHTML='<div class="note">⏳ 과거 판단 계산 중이에요. 끝나면 다시 눌러주세요 (진행 막대 확인).</div>'; return; }
+  if(!BT.cache || BT.cache.sym!==state.sym || BT.cache.tf!==state.tf){
+    out.innerHTML='<div class="note">먼저 과거 판단을 계산할게요 (▶ 실행과 같음). 끝나면 자동으로 이어서 보여줘요.</div>';
+    await runBacktest(); if(!BT.cache || BT.cache.cancelled && !BT.cache.J.some(x=>x)) return;
+  }
+  try{ then(); }catch(e){ out.innerHTML=`<div class="err">오류: ${e.message}<br>이 화면을 캡처해서 보내주세요.</div>`; }
+}
+$('btCmp').onclick=()=>needCache(compareAll);
+$('btAna').onclick=()=>needCache(contribution);
 $('btnSimple').onclick=()=>applySimple();
 $('btnFull').onclick=restoreFull;
 updModeBtns();
