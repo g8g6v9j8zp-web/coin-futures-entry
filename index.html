@@ -31,10 +31,6 @@ button{cursor:pointer}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
 .stat{background:#0f131b;border-radius:10px;padding:8px}
 .stat .v{font-weight:700;margin-top:2px}
-.tabs{display:flex;gap:6px;margin-bottom:8px}
-.tabs button{flex:1;padding:8px}
-.tabs .on-long{background:var(--long);color:#05160f;border-color:var(--long);font-weight:700}
-.tabs .on-short{background:var(--short);color:#fff;border-color:var(--short);font-weight:700}
 canvas{width:100%;height:420px;touch-action:pan-y;display:block;border-radius:10px;background:#0f131b}
 .div{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border-left:3px solid var(--sub);font-size:14px;line-height:1.55}
 .div.bull{border-color:var(--long)}.div.bear{border-color:var(--short)}
@@ -42,7 +38,6 @@ canvas{width:100%;height:420px;touch-action:pan-y;display:block;border-radius:10
 .plans{display:grid;grid-template-columns:1fr;gap:12px}
 @media(min-width:640px){.plans{grid-template-columns:1fr 1fr}body{max-width:900px;margin:auto}}
 .plan h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
-.plan.long h3{color:var(--long)}.plan.short h3{color:var(--short)}
 .kv{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed var(--line)}
 .kv:last-of-type{border-bottom:none}
 .kv b{font-variant-numeric:tabular-nums}
@@ -94,10 +89,6 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 </section>
 
 <section class="card">
-  <div class="tabs">
-    <button id="tLong" class="on-long">롱 라인</button>
-    <button id="tShort">숏 라인</button>
-  </div>
   <div class="row" style="margin-bottom:8px;justify-content:space-between">
     <span class="sub">두 손가락 확대 · 옆으로 밀어 이동</span>
     <select id="nBars">
@@ -107,17 +98,12 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 음영 = 진입 구간 · 아래 막대 = 거래량(USDT) · 맨 아래 = RSI · 실선 = 일반 다이버전스, 점선 = 히든 다이버전스</div>
+  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 맨 아래 = RSI · 실선 = 일반 다이버전스, 점선 = 히든 다이버전스</div>
 </section>
-
-<div class="plans">
-  <section class="card plan long" id="pLong"></section>
-  <section class="card plan short" id="pShort"></section>
-</div>
 
 
 <footer>
-  시세: 바이낸스 USDT-M 선물 (연결 안 되면 바이빗) · 지지/저항은 스윙 고점·저점, 손절은 ATR 기준으로 자동 계산합니다.<br>
+  시세: 바이낸스 USDT-M 선물 (연결 안 되면 바이빗) · 추세·거래량·RSI 다이버전스를 자동으로 분석합니다.<br>
   참고용 도구이며 투자 조언이 아닙니다. 레버리지 거래는 원금 전액 손실 위험이 있어요.
 </footer>
 
@@ -402,8 +388,6 @@ function render(){
       ${D.tp?`💰 ${D.tp}<br>`:''}
       <span class="sub">손절 기준: ${bull?'저점':'고점'} ${fmt(D.pv)} ${bull?'이탈':'돌파'} · 큰 추세장 역추세는 위험 → 상위 봉도 확인</span></div>`;
   }
-  $('pLong').innerHTML=planHTML(P.L,P.price);
-  $('pShort').innerHTML=planHTML(P.S,P.price);
   drawChart();
 }
 
@@ -421,7 +405,6 @@ function drawChart(){
   const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
   const {n:N,start:off}=viewRange();
   const cs=state.candles.slice(off,off+N);
-  const plan=state.side==='long'?P.L:P.S;
   const right=64, PW=W-right;
   // 화면 폭보다 봉이 많으면 1px 단위로 묶어서 그림
   const cols=Math.min(N, Math.floor(PW));
@@ -433,7 +416,6 @@ function drawChart(){
     buckets.push({o:cs[a].o,c:cs[b-1].c,h:hi,l:lo,q,last:off+b-1});
   }
   let lo=Infinity, hi=-Infinity; for(const k of buckets){ if(k.l<lo)lo=k.l; if(k.h>hi)hi=k.h; }
-  if(view.endOff<N*0.2){ for(const m of [plan.sl,plan.tp1,plan.zoneLo,plan.zoneHi]){ lo=Math.min(lo,m); hi=Math.max(hi,m); } }
   const pad=(hi-lo)*0.05||1; lo-=pad; hi+=pad;
   const cw=PW/cols;
   const GAP=6, RH=Math.round(H*0.2), VH=Math.round(H*0.12), PH=H-RH-VH-GAP*2;   // 가격 / 거래량 / RSI
@@ -461,8 +443,6 @@ function drawChart(){
   g.fillText(ds(new Date(cs[0].t)),4,PH-4);
   const t1=ds(new Date(cs[cs.length-1].t)); g.fillText(t1,PW-g.measureText(t1).width-4,PH-4);
 
-  g.fillStyle=state.side==='long'?'rgba(22,199,132,.12)':'rgba(234,57,67,.12)';
-  g.fillRect(0,y(plan.zoneHi),PW,y(plan.zoneLo)-y(plan.zoneHi));
 
   buckets.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
@@ -494,15 +474,6 @@ function drawChart(){
   });
   g.lineWidth=1;
 
-  const lines=[[plan.entry,'#f0b90b','진입'],[plan.sl,'#ea3943','SL'],[plan.tp1,'#16c784','TP1'],[plan.tp2,'#16c784','TP2'],[P.price,'#e6e9ef','현재']];
-  g.setLineDash([4,4]); g.lineWidth=1;
-  lines.forEach(([v,col,t])=>{
-    if(v<lo||v>hi) return; const yy=y(v);
-    g.strokeStyle=col; g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke();
-    g.fillStyle=col; g.fillRect(PW,yy-8,right,16);
-    g.fillStyle='#0b0e14'; g.font='bold 10px sans-serif'; g.fillText(t+' '+fmt(v),PW+2,yy+3);
-  });
-  g.setLineDash([]);
 }
 // 터치: 한 손가락 = 좌우 이동, 두 손가락 = 확대/축소, 더블탭 = 전체
 (function(){
@@ -554,11 +525,6 @@ async function run(){
   }catch(e){ $('err').textContent=e.message; }
   finally{ document.body.classList.remove('loading'); }
 }
-function setSide(s){
-  state.side=s;
-  $('tLong').className=s==='long'?'on-long':''; $('tShort').className=s==='short'?'on-short':'';
-  drawChart();
-}
 
 ['BTC','ETH','SOL','XRP','DOGE','BNB','SUI'].forEach(s=>{
   const b=document.createElement('button'); b.textContent=s;
@@ -568,7 +534,7 @@ $('go').onclick=run;
 $('sym').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 $('tf').onchange=run;
 $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nBars',$('nBars').value); drawChart(); };
-$('tLong').onclick=()=>setSide('long'); $('tShort').onclick=()=>setSide('short');
+
 
 /* ---------- 실시간 (웹소켓) ---------- */
 let ws=null, wsKey='', reTimer=null;
