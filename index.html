@@ -63,10 +63,11 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="row">
     <input id="sym" value="BTC" autocomplete="off" autocapitalize="characters" placeholder="BTC">
     <select id="tf">
-      <option value="15m">15분</option>
-      <option value="1h" selected>1시간</option>
-      <option value="4h">4시간</option>
-      <option value="1d">1일</option>
+      <option value="1m">1분</option><option value="3m">3분</option><option value="5m">5분</option>
+      <option value="15m">15분</option><option value="30m">30분</option>
+      <option value="1h" selected>1시간</option><option value="2h">2시간</option><option value="4h">4시간</option>
+      <option value="6h">6시간</option><option value="8h">8시간</option><option value="12h">12시간</option>
+      <option value="1d">1일</option><option value="3d">3일</option><option value="1w">1주</option><option value="1M">1달</option>
     </select>
     <button id="go">분석</button>
   </div>
@@ -96,7 +97,15 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <button id="tLong" class="on-long">롱 라인</button>
     <button id="tShort">숏 라인</button>
   </div>
+  <div class="row" style="margin-bottom:8px;justify-content:space-between">
+    <span class="sub">차트에 표시할 봉</span>
+    <select id="nBars">
+      <option value="100">100개</option><option value="200">200개</option><option value="500">500개</option>
+      <option value="0" selected>전체</option>
+    </select>
+  </div>
   <canvas id="chart"></canvas>
+  <div class="note" id="barInfo"></div>
   <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 음영 = 진입 구간</div>
 </section>
 
@@ -141,15 +150,16 @@ function load(k){ try{ return localStorage.getItem(k); }catch(e){ return null; }
 
 /* ---------- 데이터 ---------- */
 async function fetchBinance(sym, tf){
-  const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=500`);
+  const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=1500`);
   if(!r.ok) throw new Error('Binance '+r.status);
   const d = await r.json();
   if(!Array.isArray(d)) throw new Error('Binance 응답 오류');
   return d.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
 }
-const BYBIT_TF = {'15m':'15','1h':'60','4h':'240','1d':'D'};
+const BYBIT_TF = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W','1M':'M'};
 async function fetchBybit(sym, tf){
-  const r = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${BYBIT_TF[tf]}&limit=500`);
+  if(!BYBIT_TF[tf]) throw new Error('Bybit는 이 타임프레임 미지원');
+  const r = await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${BYBIT_TF[tf]}&limit=1000`);
   const j = await r.json();
   if(j.retCode!==0 || !j.result.list.length) throw new Error('Bybit: '+(j.retMsg||'데이터 없음'));
   return j.result.list.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).reverse();
@@ -289,7 +299,9 @@ function drawChart(){
   const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight;
   cv.width=W*dpr; cv.height=H*dpr;
   const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
-  const N=Math.min(100, state.candles.length), off=state.candles.length-N;
+  const want=+$('nBars').value||state.candles.length;
+  const N=Math.min(want, state.candles.length), off=state.candles.length-N;
+  $('barInfo').textContent=`불러온 봉 ${state.candles.length}개 중 ${N}개 표시`;
   const cs=state.candles.slice(off);
   const plan=state.side==='long'?P.L:P.S;
   const marks=[plan.sl,plan.tp1,plan.tp2,plan.zoneLo,plan.zoneHi];
@@ -309,7 +321,9 @@ function drawChart(){
   // 캔들
   cs.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
+    g.lineWidth=cw<2?Math.max(cw,0.6):1;
     g.beginPath(); g.moveTo(x,y(k.h)); g.lineTo(x,y(k.l)); g.stroke();
+    if(cw<2) return;
     const bt=y(Math.max(k.o,k.c)), bh=Math.max(1,Math.abs(y(k.o)-y(k.c)));
     g.fillRect(x-cw*0.35,bt,cw*0.7,bh);
   });
@@ -407,6 +421,7 @@ function setSide(s){
 $('go').onclick=run;
 $('sym').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 $('tf').onchange=run;
+$('nBars').onchange=()=>{ store('nBars',$('nBars').value); drawChart(); };
 $('tLong').onclick=()=>setSide('long'); $('tShort').onclick=()=>setSide('short');
 ['cSide','cEntry','cSl','cTp','cLev','cSeed','cRisk','cFee'].forEach(id=>$(id).addEventListener('input',calc));
 let timer=null;
@@ -416,6 +431,7 @@ window.addEventListener('resize',drawChart);
 const ls=load('sym'), lt=load('tf');
 if(ls) $('sym').value=ls.replace('USDT','');
 if(lt) $('tf').value=lt;
+const lb=load('nBars'); if(lb) $('nBars').value=lb;
 run();
 </script>
 </body>
