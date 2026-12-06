@@ -105,10 +105,11 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <label><input type="checkbox" id="tg_rsi_h" checked>RSI 히든 (H)</label>
     <label><input type="checkbox" id="tg_obv_r" checked>OBV 일반 (OD)</label>
     <label><input type="checkbox" id="tg_obv_h">OBV 히든 (OH)</label>
+    <label><input type="checkbox" id="tg_vp" checked>매물대 (VPVR)</label>
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽</div>
+  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
 </section>
 
 
@@ -277,6 +278,27 @@ function divStatus(d, c, rs){
   }
   return {ago, state, msg, tp, pv};
 }
+/* 매물대(VPVR): 가격대별 거래대금. 각 봉의 거래대금을 저가~고가 사이 가격칸에 고르게 나눠 담음 */
+function volumeProfile(c, from, to, lo, hi, nb=48){
+  const step=(hi-lo)/nb, bins=Array.from({length:nb},(_,i)=>({p0:lo+i*step,p1:lo+(i+1)*step,buy:0,sell:0,tot:0}));
+  if(!(step>0)) return {bins,poc:null,step};
+  for(let i=from;i<to;i++){
+    const k=c[i], q=k.q||0; if(!q) continue;
+    let a=Math.floor((k.l-lo)/step), b=Math.floor((k.h-lo)/step);
+    a=Math.max(0,Math.min(nb-1,a)); b=Math.max(0,Math.min(nb-1,b));
+    const part=q/(b-a+1), up=k.c>=k.o;
+    for(let j=a;j<=b;j++){ bins[j].tot+=part; up?bins[j].buy+=part:bins[j].sell+=part; }
+  }
+  let poc=bins[0]; bins.forEach(x=>{ if(x.tot>poc.tot) poc=x; });
+  return {bins, poc, step, pocPrice:(poc.p0+poc.p1)/2};
+}
+// 최근 N봉 매물대에서 특정 가격이 두꺼운 자리인지 판정
+function vpAt(prof, price){
+  const sorted=prof.bins.map(x=>x.tot).sort((a,b)=>a-b), q=f=>sorted[Math.floor(f*(sorted.length-1))];
+  const b=prof.bins.find(x=>price>=x.p0&&price<=x.p1); if(!b) return 'out';
+  if(prof.poc && Math.abs(price-prof.pocPrice)<=prof.step*1.5) return 'poc';
+  if(b.tot>=q(0.7)) return 'thick'; if(b.tot<=q(0.3)) return 'thin'; return 'mid';
+}
 function atr(c, p=14){
   if(c.length<=p) return null;
   const tr = c.map((x,i)=> i===0 ? x.h-x.l : Math.max(x.h-x.l, Math.abs(x.h-c[i-1].c), Math.abs(x.l-c[i-1].c)));
@@ -358,7 +380,8 @@ function buildPlans(c){
 /* ---------- 다이버전스 켜기/끄기 ---------- */
 const TOG=['tg_rsi_r','tg_rsi_h','tg_obv_r','tg_obv_h'];
 function divOn(d){ return $(`tg_${d.src}_${d.hidden?'h':'r'}`).checked; }
-TOG.forEach(id=>{
+const vpOn=()=>$('tg_vp').checked;
+[...TOG,'tg_vp'].forEach(id=>{
   const v=load(id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store(id,$(id).checked?'1':'0'); render(); };
 });
@@ -393,7 +416,13 @@ function render(){
   if(P.score>=2){b.className='badge b-long';b.textContent='롱 우세';}
   else if(P.score<=-2){b.className='badge b-short';b.textContent='숏 우세';}
   else {b.className='badge b-neu';b.textContent='중립';}
-  $('biasNote').textContent=P.why.join(' · ');
+  let rp=null;
+  if(vpOn()){
+    const c0=state.candles, f=Math.max(0,c0.length-500);
+    let lo=Infinity,hi=-Infinity; for(let i=f;i<c0.length;i++){ if(c0[i].l<lo)lo=c0[i].l; if(c0[i].h>hi)hi=c0[i].h; }
+    rp=volumeProfile(c0,f,c0.length,lo,hi,48);
+  }
+  $('biasNote').textContent=P.why.concat(rp&&rp.poc?[`매물대 POC(최근 500봉) ${fmt(rp.pocPrice)} · 현재가 ${P.price>=rp.pocPrice?'위':'아래'}`]:[]).join(' · ');
   const box=$('divBox'), c=state.candles, last=c.length-1;
   const recent=P.divs.filter(d=>divOn(d) && last-d.i2<=20);
   const latest={}; recent.forEach(d=>latest[d.src]=d);
@@ -416,6 +445,7 @@ function render(){
         ${meaning} · ${D.ago}봉 전 ${bull?'저점':'고점'} ${fmt(D.pv)}<br>
         ${D.msg?`<span style="color:var(--short)">${D.msg}</span><br>`:''}
         ${D.tp?`💰 ${D.tp}<br>`:''}
+        ${rp?(()=>{ const z=vpAt(rp,D.pv); return z==='poc'?'📊 POC 근처 자리 → 신뢰도↑<br>':z==='thick'?'📊 두꺼운 매물대 자리 → 신뢰도↑<br>':z==='thin'?'<span style="color:var(--acc)">📊 얇은 매물대 자리 → 쉽게 뚫릴 수 있음</span><br>':''; })():''}
         <span class="sub">손절 기준: ${bull?'저점':'고점'} ${fmt(D.pv)} ${bull?'이탈':'돌파'} · 상위 봉도 확인</span></div>`;
     });
     box.innerHTML=html;
@@ -487,6 +517,20 @@ function drawChart(){
   const t1=ds(new Date(cs[cs.length-1].t)); g.fillText(t1,PW-g.measureText(t1).width-4,PH-4);
 
 
+  if(vpOn()){
+    const vp=volumeProfile(state.candles, off, off+N, lo, hi, 48), mx=Math.max(...vp.bins.map(b=>b.tot))||1, maxW=PW*0.3;
+    vp.bins.forEach(b=>{
+      const y0=y(b.p1), bh=Math.max(1,y(b.p0)-y(b.p1)-1), wB=b.buy/mx*maxW, wS=b.sell/mx*maxW;
+      g.fillStyle='rgba(22,199,132,.18)'; g.fillRect(PW-wB-wS,y0,wB,bh);
+      g.fillStyle='rgba(234,57,67,.18)'; g.fillRect(PW-wS,y0,wS,bh);
+    });
+    if(vp.poc){
+      const yp=y(vp.pocPrice); g.strokeStyle='#fb923c'; g.lineWidth=1.2; g.setLineDash([6,3]);
+      g.beginPath(); g.moveTo(0,yp); g.lineTo(PW,yp); g.stroke(); g.setLineDash([]); g.lineWidth=1;
+      g.fillStyle='#fb923c'; g.fillRect(PW,yp-8,64,16); g.fillStyle='#0b0e14'; g.font='bold 10px sans-serif';
+      g.fillText('POC '+fmt(vp.pocPrice),PW+2,yp+3); g.font='10px sans-serif';
+    }
+  }
   buckets.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
     g.lineWidth=cw<2?Math.max(cw,0.8):1;
