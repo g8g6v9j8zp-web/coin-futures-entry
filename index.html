@@ -100,6 +100,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 .pos input{width:100%;padding:6px}
 .ph{font-size:13px;margin-top:10px}.ph .r{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line)}
 .gauge{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0;background:#1c2230}.gauge .gl{background:var(--long)}.gauge .gs{background:var(--short)}
+.dv{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border-left:3px solid var(--sub);font-size:14px;line-height:1.6}
+.dv.bull{border-color:var(--long)}.dv.bear{border-color:var(--short)}
 .loading{opacity:.5;pointer-events:none}
 </style>
 </head>
@@ -131,6 +133,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div><div class="sub" id="symLbl">-</div><div class="price" id="price">-</div></div>
   </div>
   <div id="vsaBox"></div>
+  <div id="divBox"></div>
 </section>
 
 <section class="card" id="paperCard">
@@ -157,6 +160,9 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_vsaentry" checked>진입 신호 🟢🔴</label>
       <label><input type="checkbox" id="tg_onlyhit">차트에 맞춘 진입만</label>
       <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
+      <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
+      <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
+      <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
       <label><input type="checkbox" id="tg_alert" checked>알림</label>
       <label><input type="checkbox" id="tg_exit" checked>청산 신호 🔔</label>
       <label><input type="checkbox" id="tg_autoexit">청산 신호 나오면 모의 포지션 자동 청산</label>
@@ -171,7 +177,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">▲ 강세 / ▼ 약세 (굵은 것 = 큰 신호, 회색 = 배경이 반대라 약함) · 초록 점선 = 재시험 대기선 · L/S = 진입 신호 (회색 = 틀림), 빨간·초록 점선 = 손절·목표 · 가격 칸 아래 띠 = 간단 추세 규칙 (파랑 상승 / 빨강 하락) · 아래 막대 = 거래량</div>
+  <div class="note">▲ 강세 / ▼ 약세 (굵은 것 = 큰 신호, 회색 = 배경이 반대라 약함) · 초록 점선 = 재시험 대기선 · L/S = 진입 신호 (회색 = 틀림), 빨간·초록 점선 = 손절·목표 · 가격 칸 아래 띠 = 간단 추세 규칙 (파랑 상승 / 빨강 하락) · 아래 막대 = 거래량 · 맨 아래 = RSI(14) · 다이버전스 선: 초록 = 상승(롱 쪽), 빨강 = 하락(숏 쪽), 실선 D = 일반, 점선 H = 히든</div>
 </section>
 
 <footer>
@@ -406,7 +412,70 @@ function analyzeVSA(c, e50){
   out.trMode=mode; out.trStart=start;
   return out;
 }
-function analyze(c){ return analyzeVSA(c, ema(c.map(k=>k.c),50)); }
+/* ==================== RSI 다이버전스 ====================
+   일반 상승: 가격 저점↓ + RSI 저점↑ (RSI 35 아래)  → 하락 힘 약화, 반등(롱)
+   일반 하락: 가격 고점↑ + RSI 고점↓ (RSI 65 위)    → 상승 힘 약화, 하락(숏)
+   히든 상승: 상승추세(EMA50 위)에서 가격 저점↑ + RSI 저점↓ → 눌림 끝, 롱 지속
+   히든 하락: 하락추세(EMA50 아래)에서 가격 고점↓ + RSI 고점↑ → 반등 끝, 숏 지속
+   스윙 저점·고점은 왼쪽 5봉·오른쪽 3봉으로 확인 (3봉 뒤 확정) */
+function rsiSeries(cl, p=14){
+  const out=new Array(cl.length).fill(null); if(cl.length<=p) return out;
+  let g=0,l=0; for(let i=1;i<=p;i++){ const d=cl[i]-cl[i-1]; d>0?g+=d:l-=d; }
+  g/=p; l/=p; out[p]=l===0?100:100-100/(1+g/l);
+  for(let i=p+1;i<cl.length;i++){ const d=cl[i]-cl[i-1]; g=(g*(p-1)+Math.max(d,0))/p; l=(l*(p-1)+Math.max(-d,0))/p; out[i]=l===0?100:100-100/(1+g/l); }
+  return out;
+}
+function findDivergences(c, rs, e50, src='rsi', loTh=35, hiTh=65, from=0){
+  const L=5, R=3, out=[]; let pl=null, ph=null;
+  for(let i=Math.max(from,L+15); i<c.length-R; i++){
+    let isL=true, isH=true;
+    for(let j=i-L;j<=i+R;j++){ if(j===i) continue;
+      if(j<i ? c[j].l<=c[i].l : c[j].l<c[i].l) isL=false;
+      if(j<i ? c[j].h>=c[i].h : c[j].h>c[i].h) isH=false; }
+    if(isL && rs[i]!=null){
+      if(pl && i-pl<=60 && i-pl>=4){
+        const p1=c[pl].l, p2=c[i].l, r1=rs[pl], r2=rs[i];
+        if(p2<p1 && r2>r1 && (loTh==null||Math.min(r1,r2)<loTh)) out.push({src,type:'bull',hidden:false,i1:pl,i2:i,conf:i+R});
+        else if(p2>p1 && r2<r1 && e50[i]!=null && c[i].c>e50[i]) out.push({src,type:'bull',hidden:true,i1:pl,i2:i,conf:i+R});
+      }
+      pl=i;
+    }
+    if(isH && rs[i]!=null){
+      if(ph && i-ph<=60 && i-ph>=4){
+        const p1=c[ph].h, p2=c[i].h, r1=rs[ph], r2=rs[i];
+        if(p2>p1 && r2<r1 && (hiTh==null||Math.max(r1,r2)>hiTh)) out.push({src,type:'bear',hidden:false,i1:ph,i2:i,conf:i+R});
+        else if(p2<p1 && r2>r1 && e50[i]!=null && c[i].c<e50[i]) out.push({src,type:'bear',hidden:true,i1:ph,i2:i,conf:i+R});
+      }
+      ph=i;
+    }
+  }
+  return out;
+}
+function divStatus(d, c, rs){
+  const last=c.length-1, ago=last-d.i2, bull=d.type==='bull';
+  const pv=bull?c[d.i2].l:c[d.i2].h;
+  const qs=c.slice(Math.max(0,d.i2-20),d.i2).map(x=>x.q); const qAvg=qs.reduce((s,v)=>s+v,0)/(qs.length||1);
+  const pivQ=Math.max(...c.slice(Math.max(0,d.i2-2),d.i2+1).map(x=>x.q));
+  let state='active', msg='';
+  for(let i=d.i2+1;i<=last;i++){
+    const k=c[i], against=bull?k.c<k.o:k.c>k.o;
+    if(bull?k.c<pv:k.c>pv){ state='invalid'; msg=`${bull?'저점':'고점'} ${fmt(pv)} ${bull?'이탈':'돌파'} 마감 → 무효`; break; }
+    if(against && k.q>Math.max(pivQ,qAvg*2)){ state='warn'; msg=`${last-i}봉 전 ${bull?'매도':'매수'} 거래량 급증 (평균의 ${(k.q/qAvg).toFixed(1)}배) → 무효 가능성`; }
+  }
+  const r=rs[last];
+  let tp='';
+  if(state!=='invalid' && r!=null){
+    if(bull){ tp = r>=60?'RSI 60 이상 → 남은 물량 정리 구간': r>=40?'RSI 40~50대 → 절반 이상 익절 구간':'RSI 40 아래 → 아직 반등 초입'; }
+    else { tp = r<=40?'RSI 40 이하 → 남은 물량 정리 구간': r<=60?'RSI 50~60대 → 절반 이상 익절 구간':'RSI 60 위 → 아직 하락 초입'; }
+  }
+  return {ago, state, msg, tp, pv};
+}
+function analyze(c){
+  const cl=c.map(k=>k.c), e50=ema(cl,50), V=analyzeVSA(c, e50);
+  V.rs=rsiSeries(cl,14); V.divs=findDivergences(c, V.rs, e50, 'rsi', 35, 65);
+  return V;
+}
+const divOn=d=>on(d.hidden?'tg_div_h':'tg_div_r');
 
 /* ---------- 알림 배너 ---------- */
 function showAlert(msg, warn){
@@ -510,6 +579,34 @@ function renderPaper(){
 window.paperEdit=(id,k,v)=>{ const p=PAPER.open.find(x=>x.id===id); if(!p||!(+v>0)) return; p[k]=+v; savePaper(); render(); };
 window.paperClose=paperClose; window.PAPER=PAPER; window.savePaper=savePaper;
 
+/* ---------- RSI 다이버전스 카드 ---------- */
+const divPrev=new Map();
+function renderDiv(){
+  const box=$('divBox'), V=state.vsa, c=state.candles; if(!V||!V.divs){ box.innerHTML=''; return; }
+  if(!on('tg_div_r') && !on('tg_div_h')){ box.innerHTML=''; return; }
+  const last=c.length-1, r=V.rs[last];
+  const d=V.divs.filter(x=>divOn(x) && last-x.i2<=20).at(-1);
+  let html=`<div class="dv"><b>📐 RSI 다이버전스</b> <span class="sub">RSI(14) 지금 ${r!=null?r.toFixed(0):'-'}</span>`;
+  if(!d){ box.innerHTML=html+'<br><span class="sub">최근 20봉 안에 켜진 다이버전스 없음</span></div>'; return; }
+  const S=divStatus(d,c,V.rs), bull=d.type==='bull';
+  const name=`${d.hidden?'히든':'일반'} ${bull?'상승':'하락'} 다이버전스`;
+  const meaning=d.hidden?(bull?'상승추세 눌림 끝 → 롱 지속 신호':'하락추세 반등 끝 → 숏 지속 신호'):(bull?'하락 힘 약화 → 반등(롱) 신호':'상승 힘 약화 → 하락(숏) 신호');
+  const st=S.state==='invalid'?'❌ 무효':S.state==='warn'?'⚠️ 주의':'✅ 유효';
+  const mj=V.sigs.filter(s=>s.major&&s.real&&last-1-s.i<=20).at(-1);
+  const vsaTxt=!mj?'':(mj.side===(bull?'bull':'bear'))?`<br>📊 VSA 배경도 ${bull?'강세':'약세'} (${VSA_INFO[mj.id][0]}) → <b>같은 방향, 신뢰도↑</b>`:`<br><span style="color:var(--acc)">📊 VSA 배경은 ${mj.side==='bull'?'강세':'약세'} (${VSA_INFO[mj.id][0]}) → 반대 방향, 조심</span>`;
+  box.innerHTML=html+`<div class="dv ${S.state==='invalid'?'':bull?'bull':'bear'}" style="margin-top:6px"><b>${name}</b> · ${st}<br>
+    ${meaning} · ${S.ago}봉 전 ${bull?'저점':'고점'} ${fmt(S.pv)}<br>
+    ${S.msg?`<span style="color:var(--short)">${S.msg}</span><br>`:''}${S.tp?`💰 ${S.tp}<br>`:''}
+    <span class="sub">손절 기준: ${bull?'저점':'고점'} ${fmt(S.pv)} ${bull?'이탈':'돌파'}</span>${S.state!=='invalid'?vsaTxt:''}</div></div>`;
+  // 알림: 새 다이버전스 확정 / 무효·주의로 바뀜
+  if(on('tg_alert')){
+    const key=state.sym+state.tf+d.type+(d.hidden?'h':'r')+c[d.i2].t, prev=divPrev.get(key); divPrev.set(key,S.state);
+    if(prev===undefined && d.conf>=last-1) showAlert(`📐 <b>RSI ${name}</b> · ${state.sym}<br>${meaning}<br>손절 기준 ${fmt(S.pv)}`, bull?'good':true);
+    else if(prev && prev!==S.state && S.state==='invalid') showAlert(`❌ <b>RSI ${name} 무효</b> · ${state.sym}<br>${S.msg}`);
+    else if(prev && prev!==S.state && S.state==='warn') showAlert(`⚠️ <b>RSI ${name} 주의</b> · ${state.sym}<br>${S.msg}`, true);
+  }
+}
+
 /* ---------- 화면 ---------- */
 const vsaSeen=new Set();
 function renderVSA(){
@@ -583,7 +680,7 @@ function render(){
   const p=c.at(-1).c, prev=c.at(-2).c;
   $('symLbl').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
   $('price').innerHTML=`${fmt(p)} <span class="sub" style="color:${p>=prev?'var(--long)':'var(--short)'}">${fpct(pct(p,prev))}</span>`;
-  renderVSA();
+  renderVSA(); renderDiv();
   paperCheck(); renderPaper();
   drawChart();
 }
@@ -598,7 +695,8 @@ function viewRange(){
 }
 function drawChart(){
   const cv=$('chart'); if(!state.vsa||!state.candles.length) return;
-  const GAP=6, VH=70, PH=320, H=PH+GAP+VH;
+  const showR=on('tg_rsip'), RH=showR?90:0;
+  const GAP=6, VH=70, PH=320, H=PH+GAP+VH+(showR?GAP+RH:0);
   cv.style.height=H+'px';
   const dpr=window.devicePixelRatio||1, W=cv.clientWidth;
   cv.width=W*dpr; cv.height=H*dpr;
@@ -629,6 +727,17 @@ function drawChart(){
   g.strokeStyle='#252c39'; g.beginPath(); g.moveTo(0,vt-GAP/2); g.lineTo(PW,vt-GAP/2); g.stroke();
   buckets.forEach((k,i)=>{ const bh=k.q/qMax*VH; g.fillStyle=k.c>=k.o?'rgba(22,199,132,.5)':'rgba(234,57,67,.5)'; g.fillRect(i*cw+cw*0.1,vb-bh,Math.max(cw*0.8,0.8),bh); });
   g.fillStyle='#5d6678'; g.fillText(fq(qMax),PW+4,vt+8);
+  // RSI 칸
+  const rt=vb+GAP, ry=v=>rt+(100-v)/100*RH, V0=state.vsa;
+  if(showR && V0.rs){
+    g.strokeStyle='#252c39'; g.beginPath(); g.moveTo(0,rt-GAP/2); g.lineTo(PW,rt-GAP/2); g.stroke();
+    g.setLineDash([3,3]);
+    [[70,'rgba(234,57,67,.5)'],[50,'#252c39'],[30,'rgba(22,199,132,.5)']].forEach(([v,col])=>{ g.strokeStyle=col; g.beginPath(); g.moveTo(0,ry(v)); g.lineTo(PW,ry(v)); g.stroke(); g.fillStyle='#5d6678'; g.fillText(String(v),PW+4,ry(v)+3); });
+    g.setLineDash([]);
+    g.strokeStyle='#c084fc'; g.lineWidth=1.2; g.beginPath(); let st=false;
+    buckets.forEach((k,i)=>{ const v=V0.rs[k.last]; if(v==null) return; const x=i*cw+cw/2; st?g.lineTo(x,ry(v)):(g.moveTo(x,ry(v)),st=true); });
+    g.stroke(); g.lineWidth=1; g.fillStyle='#c084fc'; g.fillText('RSI',4,rt+10);
+  }
   // 캔들
   buckets.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
@@ -639,6 +748,17 @@ function drawChart(){
     g.fillRect(x-cw*0.35,bt,cw*0.7,bh);
   });
   g.lineWidth=1;
+  // RSI 다이버전스 선 (가격 + RSI 칸)
+  if(V0 && V0.divs) V0.divs.forEach(d=>{
+    if(!divOn(d) || d.i1<off || d.i2>=off+N) return;
+    const bull=d.type==='bull', col=bull?'#16c784':'#ea3943', C=state.candles;
+    const p1=bull?C[d.i1].l:C[d.i1].h, p2=bull?C[d.i2].l:C[d.i2].h, x1=xOf(d.i1), x2=xOf(d.i2);
+    g.strokeStyle=col; g.lineWidth=1.6; g.setLineDash(d.hidden?[4,3]:[]);
+    g.beginPath(); g.moveTo(x1,y(p1)); g.lineTo(x2,y(p2)); g.stroke();
+    if(showR){ g.beginPath(); g.moveTo(x1,ry(V0.rs[d.i1])); g.lineTo(x2,ry(V0.rs[d.i2])); g.stroke(); }
+    g.setLineDash([]); g.lineWidth=1; g.fillStyle=col; g.font='bold 10px sans-serif';
+    g.fillText(d.hidden?'H':'D', x2-3, bull?y(p2)+22:y(p2)-14); g.font='10px sans-serif';
+  });
   // 모의 포지션 선
   PAPER.open.filter(p=>p.sym===state.sym).forEach(p=>{
     [[p.entry,'#f0b90b','진입'],[p.sl,'#ef4444','손절'],[p.tp,'#22c55e','목표']].forEach(([v,col,t])=>{
@@ -809,7 +929,7 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 $('pLongBtn').onclick=()=>paperOpen('long');
 $('pShortBtn').onclick=()=>paperOpen('short');
 ['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
-['tg_vsa','tg_vsaentry','tg_onlyhit','tg_vsatr','tg_alert','tg_exit','tg_autoexit'].forEach(id=>{
+['tg_vsa','tg_vsaentry','tg_onlyhit','tg_vsatr','tg_alert','tg_exit','tg_autoexit','tg_rsip','tg_div_r','tg_div_h'].forEach(id=>{
   const v=load('v_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('v_'+id,on(id)?'1':'0'); render(); };
 });
