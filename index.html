@@ -143,6 +143,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <span class="sub">금액</span><input id="pAmt" type="number" inputmode="decimal" value="100" style="width:80px;padding:6px">
     <span class="sub">USDT ×</span><input id="pLev" type="number" inputmode="decimal" value="10" style="width:56px;padding:6px"><span class="sub">배</span>
   </div>
+  <div class="note">🔔 들고 있는 동안 책의 매도 기준(롱: ▼ 천장·공급·업스러스트·실패한 테스트·천장 반전·노 디맨드, 추세 띠 빨강 전환 / 숏: ▲ 스토핑·셰이크아웃·바닥 반전·재시험·테스트, 추세 띠 파랑 전환)이 나오면 청산 신호로 알려줘요.</div>
   <div class="note">누르면 지금 가격으로 진입해요. 손절·목표는 VSA 진입 신호가 있으면 그 값, 없으면 손절 1.5 ATR / 목표 3 ATR로 자동 설정되고, 진입 후 직접 바꿀 수 있어요. 손절·목표에 닿으면 자동 청산돼요.</div>
   <div id="pOpen"></div>
   <div id="pHist"></div>
@@ -157,6 +158,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_onlyhit">차트에 맞춘 진입만</label>
       <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
       <label><input type="checkbox" id="tg_alert" checked>알림</label>
+      <label><input type="checkbox" id="tg_exit" checked>청산 신호 🔔</label>
+      <label><input type="checkbox" id="tg_autoexit">청산 신호 나오면 모의 포지션 자동 청산</label>
     </div>
   </details>
   <div class="row" style="margin:8px 0;justify-content:space-between">
@@ -412,6 +415,26 @@ function showAlert(msg, warn){
 }
 $('alertX').onclick=()=>{ $('alertBar').style.display='none'; };
 
+/* ---------- 청산 신호 (책의 매도 기준) ----------
+   롱 보유: 진입 이후 진짜(배경 맞는) 약세 신호 또는 추세 띠가 하락으로 전환
+   숏 보유: 진입 이후 진짜 강세 신호 또는 추세 띠가 상승으로 전환 */
+const EXIT_L=['eorm','supply','ut','failtest','toprev','nd'], EXIT_S=['sv','so','botrev','retest','test'];
+function exitSignals(side, fromT){
+  const V=state.vsa, c=state.candles; if(!V) return [];
+  const L=side==='long', ids=L?EXIT_L:EXIT_S, out=[];
+  V.sigs.forEach(s=>{ if(s.real && ids.includes(s.id) && c[s.i] && c[s.i].t>=fromT) out.push({i:s.i, nm:VSA_INFO[s.id][0], major:s.major}); });
+  const last=c.length-2;
+  for(let i=1;i<=last;i++){ if(!c[i]||c[i].t<fromT) continue; const a=V.tr[i-1], b=V.tr[i];
+    if(L ? (b===-1&&a!==-1) : (b===1&&a!==1)) out.push({i, nm:`추세 띠 ${L?'빨강(하락)':'파랑(상승)'} 전환`, major:true}); }
+  return out.sort((x,y)=>x.i-y.i);
+}
+const exitSeen=new Set();
+function exitHTML(side, fromT){
+  const ex=exitSignals(side, fromT); if(!ex.length) return '';
+  const last=state.candles.length-2, e=ex.at(-1);
+  return `<div style="margin-top:6px;padding:8px;border-radius:8px;background:rgba(240,185,11,.12);border:1px solid rgba(240,185,11,.5)">🔔 <b>${side==='long'?'롱':'숏'} 청산 신호</b> · ${e.nm} <span class="sub">(${last-e.i===0?'방금':(last-e.i)+'봉 전'})</span>${ex.length>1?`<br><span class="sub" style="font-size:12px">진입 후 청산 신호 ${ex.length}개: ${ex.slice(-4).map(x=>x.nm).join(', ')}</span>`:''}</div>`;
+}
+
 /* ---------- 모의 매매 ---------- */
 const FEE=0.001;   // 왕복 수수료 0.1%
 let PAPER=(()=>{ try{ return JSON.parse(load('paper')||'{"open":[],"hist":[]}'); }catch(e){ return {open:[],hist:[]}; } })();
@@ -452,7 +475,14 @@ function paperCheck(){
       if(L? k.h>=p.tp : k.l<=p.tp){ hitTp=true; break; } }
     const now=c.at(-1).c;
     if(!hitSl && !hitTp){ if(L? now<=p.sl : now>=p.sl) hitSl=true; else if(L? now>=p.tp : now<=p.tp) hitTp=true; }
-    if(hitSl) paperClose(p.id, p.sl, '손절'); else if(hitTp) paperClose(p.id, p.tp, '목표');
+    if(hitSl){ paperClose(p.id, p.sl, '손절'); return; } if(hitTp){ paperClose(p.id, p.tp, '목표'); return; }
+    // 청산 신호
+    if(!on('tg_exit')) return;
+    const ex=exitSignals(p.side, p.t), last=c.length-2, e=ex.at(-1);
+    if(!e || e.i!==last) return;   // 방금 마감한 봉에서 새로 나온 것만
+    const key=p.id+'_'+e.i; if(exitSeen.has(key)) return; exitSeen.add(key);
+    if(on('tg_autoexit')){ paperClose(p.id, now, `청산 신호(${e.nm})`); return; }
+    if(on('tg_alert')){ const pl=plOf(p,now); showAlert(`🔔 <b>모의 ${L?'롱':'숏'} 청산 신호</b> · ${p.sym}<br>${e.nm} · 지금 손익 <b>${pl.pct>=0?'+':''}${pl.pct.toFixed(2)}%</b><br><span style="opacity:.8">책 기준: ${L?'약세':'강세'} 신호가 나오면 정리</span>`, true); }
   });
 }
 function renderPaper(){
@@ -464,6 +494,7 @@ function renderPaper(){
       진입 <b>${fmt(p.entry)}</b> → 지금 <b>${fmt(now)}</b>${p.tf!==state.tf?` <span class="sub">(${p.tf}봉에서 진입)</span>`:''}
       <div class="row" style="gap:8px;margin-top:6px"><div style="flex:1"><span class="sub">손절</span><input type="number" inputmode="decimal" value="${+p.sl.toPrecision(8)}" onchange="paperEdit(${p.id},'sl',this.value)"></div>
       <div style="flex:1"><span class="sub">목표</span><input type="number" inputmode="decimal" value="${+p.tp.toPrecision(8)}" onchange="paperEdit(${p.id},'tp',this.value)"></div></div>
+      ${on('tg_exit')?exitHTML(p.side,p.t):''}
       <div class="sub" style="font-size:12px;margin-top:4px">${p.src} · 진입 당시: ${p.ctx}</div>
       <button style="width:100%;margin-top:8px;font-weight:700" onclick="paperClose(${p.id},state.candles.at(-1).c,'수동')">지금 가격으로 청산</button></div>`; }).join('')
     + (others.length?`<div class="note">다른 코인에 열린 모의 포지션: ${others.map(p=>`${p.side==='long'?'🟢':'🔴'} ${p.sym}`).join(', ')} (그 코인을 열면 확인·자동 청산돼요)</div>`:'');
@@ -509,7 +540,11 @@ function renderVSA(){
       html+=`<div class="ve ${e.st==='stop'?'w':L?'l':'s'}"><span class="big">${L?'🟢 롱 진입 조건 충족':'🔴 숏 진입 조건 충족'}</span> <span class="sub">${last-e.i===0?'방금':(last-e.i)+'봉 전'}</span><br>
         ${nm(e.prep)}(${e.i-e.prepI}봉 전) → ${nm(e.trig)}<br>
         진입 <b>${fmt(e.price)}</b> · 손절 <b class="sl">${fmt(e.stop)}</b> · 목표 <b class="tp">${fmt(e.tgt)}</b> <span class="sub">(손익비 1:${(Math.abs(e.tgt-e.price)/Math.abs(e.price-e.stop)).toFixed(1)})</span><br>
-        ${st}${e.st==='open'?` · 지금 <b style="color:${pl>=0?'var(--long)':'var(--short)'}">${fpct(pl)}</b>`:''}</div>`;
+        ${st}${e.st==='open'?` · 지금 <b style="color:${pl>=0?'var(--long)':'var(--short)'}">${fpct(pl)}</b>`:''}
+        ${e.st==='open'&&on('tg_exit')?exitHTML(e.side,c[e.i].t+1):''}</div>`;
+      if(e.st==='open' && on('tg_exit') && on('tg_alert')){ const ex=exitSignals(e.side,c[e.i].t+1).at(-1);
+        if(ex && ex.i===last){ const key='vsa'+state.sym+state.tf+c[e.i].t+'_'+ex.i; if(!exitSeen.has(key)){ exitSeen.add(key);
+          showAlert(`🔔 <b>${L?'롱':'숏'} 청산 신호</b> · ${state.sym}<br>${fmt(e.price)}에 나온 VSA ${L?'롱':'숏'} 진입 이후 ${ex.nm}<br>지금 ${fpct(pl)}`, true); } } }
     }
     if(V.prep && (!e || V.prep.i>e.i)){
       const P=V.prep, L=P.side==='long';
@@ -774,7 +809,7 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 $('pLongBtn').onclick=()=>paperOpen('long');
 $('pShortBtn').onclick=()=>paperOpen('short');
 ['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
-['tg_vsa','tg_vsaentry','tg_onlyhit','tg_vsatr','tg_alert'].forEach(id=>{
+['tg_vsa','tg_vsaentry','tg_onlyhit','tg_vsatr','tg_alert','tg_exit','tg_autoexit'].forEach(id=>{
   const v=load('v_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('v_'+id,on(id)?'1':'0'); render(); };
 });
