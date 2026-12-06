@@ -28,7 +28,7 @@ button{cursor:pointer}
 .b-long{background:rgba(22,199,132,.15);color:var(--long)}
 .b-short{background:rgba(234,57,67,.15);color:var(--short)}
 .b-neu{background:rgba(138,147,166,.15);color:var(--sub)}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
 .stat{background:#0f131b;border-radius:10px;padding:8px}
 .stat .v{font-weight:700;margin-top:2px}
 .tabs{display:flex;gap:6px;margin-bottom:8px}
@@ -44,13 +44,7 @@ canvas{width:100%;height:340px;touch-action:pan-y;display:block;border-radius:10
 .kv:last-of-type{border-bottom:none}
 .kv b{font-variant-numeric:tabular-nums}
 .tp{color:var(--long)}.sl{color:var(--short)}.en{color:var(--acc)}
-.apply{width:100%;margin-top:10px;font-size:14px}
 .note{font-size:12px;color:var(--sub);margin-top:6px;line-height:1.5}
-.calc label{display:block;font-size:12px;color:var(--sub);margin:8px 0 4px}
-.calc .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.calc input,.calc select{width:100%}
-.out{margin-top:12px;background:#0f131b;border-radius:10px;padding:10px}
-.warn{color:var(--short);font-size:13px;margin-top:6px}
 .err{color:var(--short);font-size:13px;margin-top:8px}
 footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-top:16px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:2px;vertical-align:middle}
@@ -90,6 +84,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     <div class="stat"><div class="sub">RSI(14)</div><div class="v" id="rsi">-</div></div>
     <div class="stat"><div class="sub">ATR(14)</div><div class="v" id="atr">-</div></div>
     <div class="stat"><div class="sub">추세</div><div class="v" id="trend">-</div></div>
+    <div class="stat"><div class="sub">거래량 (현재 봉)</div><div class="v" id="vol">-</div></div>
   </div>
   <div class="note" id="biasNote"></div>
 </section>
@@ -108,7 +103,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 음영 = 진입 구간</div>
+  <div class="note">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200 · 음영 = 진입 구간 · 아래 막대 = 거래량(USDT)</div>
 </section>
 
 <div class="plans">
@@ -116,21 +111,6 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <section class="card plan short" id="pShort"></section>
 </div>
 
-<section class="card calc">
-  <h3 style="margin:0 0 4px;font-size:16px">🧮 포지션 계산기</h3>
-  <div class="note" style="margin-top:0">손절에 닿았을 때 시드의 몇 %까지 잃을지 정하면, 그에 맞는 포지션 크기를 계산해요.</div>
-  <div class="g2">
-    <div><label>방향</label><select id="cSide"><option value="long">롱</option><option value="short">숏</option></select></div>
-    <div><label>레버리지 (x)</label><input id="cLev" type="number" inputmode="decimal" value="10"></div>
-    <div><label>진입가</label><input id="cEntry" type="number" inputmode="decimal"></div>
-    <div><label>손절가</label><input id="cSl" type="number" inputmode="decimal"></div>
-    <div><label>목표가</label><input id="cTp" type="number" inputmode="decimal"></div>
-    <div><label>시드 (USDT)</label><input id="cSeed" type="number" inputmode="decimal" value="1000"></div>
-    <div><label>리스크 (시드 대비 %)</label><input id="cRisk" type="number" inputmode="decimal" value="2"></div>
-    <div><label>수수료 (편도 %)</label><input id="cFee" type="number" inputmode="decimal" value="0.05"></div>
-  </div>
-  <div class="out" id="cOut"><span class="sub">진입가·손절가를 입력하거나 위의 "계산기에 적용"을 누르세요.</span></div>
-</section>
 
 <footer>
   시세: 바이낸스 USDT-M 선물 (연결 안 되면 바이빗) · 지지/저항은 스윙 고점·저점, 손절은 ATR 기준으로 자동 계산합니다.<br>
@@ -146,6 +126,7 @@ const state = { raw: [], bucket: 0, candles: [], ind: null, plans: null, side: '
 function dec(p){ p=Math.abs(p); return p>=1000?1:p>=100?2:p>=10?3:p>=1?4:p>=0.01?5:7; }
 function fmt(p){ if(p==null||!isFinite(p)) return '-'; const d=dec(p); return p.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function pct(a,b){ return ((a-b)/b*100); }
+function fq(v){ if(!isFinite(v)) return '-'; const a=Math.abs(v); return a>=1e9?(v/1e9).toFixed(2)+'B':a>=1e6?(v/1e6).toFixed(2)+'M':a>=1e3?(v/1e3).toFixed(1)+'K':v.toFixed(0); }
 function fpct(v){ return (v>=0?'+':'')+v.toFixed(2)+'%'; }
 function normSym(s){ s=(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); if(!s) s='BTC'; if(!s.endsWith('USDT')) s+='USDT'; return s; }
 function store(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
@@ -156,28 +137,29 @@ function load(k){ try{ return localStorage.getItem(k); }catch(e){ return null; }
 const TF = {'1m':['1m','1'],'3m':['3m','3'],'5m':['5m','5'],'15m':['15m','15'],'30m':['30m','30'],
   '45m':['15m','15',3],'1h':['1h','60'],'4h':['4h','240'],'1d':['1d','D'],'1w':['1w','W'],'1M':['1M','M']};
 const MAX_RAW = 200000;   // 폰 메모리/속도 보호용 상한 (원본 봉 기준)
-const toBar = k => ({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]});
+const toBarB = k => ({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],q:+k[7]});   // 바이낸스: k[7]=USDT 거래대금
+const toBarY = k => ({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],q:+k[6]});   // 바이빗: k[6]=turnover
 async function binPage(sym, iv, endTime){
   let u=`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${iv}&limit=1500`;
   if(endTime) u+=`&endTime=${endTime}`;
   const r=await fetch(u); if(!r.ok) throw new Error('Binance '+r.status);
   const d=await r.json(); if(!Array.isArray(d)) throw new Error('Binance 응답 오류');
-  return d.map(toBar);
+  return d.map(toBarB);
 }
 async function bybPage(sym, iv, end){
   let u=`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${iv}&limit=1000`;
   if(end) u+=`&end=${end}`;
   const j=await (await fetch(u)).json();
   if(j.retCode!==0) throw new Error('Bybit: '+j.retMsg);
-  return j.result.list.map(toBar).reverse();
+  return j.result.list.map(toBarY).reverse();
 }
 function aggregate(raw, B){
   if(!B) return raw;
   const out=[];
   for(const k of raw){
     const bs=Math.floor(k.t/B)*B, last=out[out.length-1];
-    if(last && last.t===bs){ last.h=Math.max(last.h,k.h); last.l=Math.min(last.l,k.l); last.c=k.c; last.v+=k.v; }
-    else out.push({t:bs,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v});
+    if(last && last.t===bs){ last.h=Math.max(last.h,k.h); last.l=Math.min(last.l,k.l); last.c=k.c; last.v+=k.v; last.q+=k.q; }
+    else out.push({t:bs,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v,q:k.q});
   }
   return out;
 }
@@ -273,6 +255,10 @@ function buildPlans(c){
   if(price>E50){score++;why.push('가격 > EMA50');} else {score--;why.push('가격 < EMA50');}
   if(E200!=null){ if(E50>E200){score++;why.push('EMA50 > EMA200');} else {score--;why.push('EMA50 < EMA200');} }
   if(E20>E50){score++;} else {score--;}
+  const qs=c.slice(-22,-2).map(x=>x.q), qAvg=qs.reduce((s,v)=>s+v,0)/qs.length, qPrev=c.at(-2).q;
+  const volRatio=qAvg?qPrev/qAvg:1;
+  if(volRatio>=2) why.push(`직전 봉 거래량 평균의 ${volRatio.toFixed(1)}배 (${c.at(-2).c>=c.at(-2).o?'매수':'매도'} 쪽 급증)`);
+  else if(volRatio<=0.5) why.push('거래량 감소 → 돌파 신뢰도 낮음');
   if(R!=null){ if(R>=70) why.push('RSI 과매수 → 롱 추격 주의'); else if(R<=30) why.push('RSI 과매도 → 숏 추격 주의'); }
 
   // 롱
@@ -299,7 +285,7 @@ function buildPlans(c){
   S.tp3=Math.min(S.tp2-rS, S.entry-4*rS);
   S.risk=rS;
 
-  return { price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
+  return { qAvg, price, A, R, E20, E50, E200, e20, e50, e200, score, why, L, S };
 }
 
 /* ---------- 화면 ---------- */
@@ -315,8 +301,7 @@ function planHTML(p, price){
   <div class="kv"><span>목표가 1 (TP1)</span><b class="tp">${fmt(p.tp1)} <span class="sub">1:${rr(p.tp1).toFixed(1)}</span></b></div>
   <div class="kv"><span>목표가 2 (TP2)</span><b class="tp">${fmt(p.tp2)} <span class="sub">1:${rr(p.tp2).toFixed(1)}</span></b></div>
   <div class="kv"><span>목표가 3 (TP3)</span><b class="tp">${fmt(p.tp3)} <span class="sub">1:${rr(p.tp3).toFixed(1)}</span></b></div>
-  <div class="note">근거: ${p.basis}</div>
-  <button class="apply" data-side="${p.side}">계산기에 적용 →</button>`;
+  <div class="note">근거: ${p.basis}</div>`;
 }
 
 function render(){
@@ -326,6 +311,8 @@ function render(){
   $('price').innerHTML=`${fmt(P.price)} <span class="sub" style="color:${P.price>=prev?'var(--long)':'var(--short)'}">${fpct(pct(P.price,prev))}</span>`;
   $('rsi').textContent=P.R==null?'-':P.R.toFixed(1);
   $('atr').textContent=fmt(P.A);
+  const cur=state.candles.at(-1).q;
+  $('vol').innerHTML=`${fq(cur)} <span class="sub">평균의 ${(P.qAvg?cur/P.qAvg:0).toFixed(1)}배</span>`;
   $('trend').textContent=P.score>=2?'상승':P.score<=-2?'하락':'횡보';
   const b=$('bias');
   if(P.score>=2){b.className='badge b-long';b.textContent='롱 우세';}
@@ -334,7 +321,6 @@ function render(){
   $('biasNote').textContent=P.why.join(' · ');
   $('pLong').innerHTML=planHTML(P.L,P.price);
   $('pShort').innerHTML=planHTML(P.S,P.price);
-  document.querySelectorAll('.apply').forEach(btn=>btn.onclick=()=>applyToCalc(btn.dataset.side));
   drawChart();
 }
 
@@ -360,19 +346,25 @@ function drawChart(){
   for(let j=0;j<cols;j++){
     const a=Math.floor(j*N/cols), b=Math.max(a+1,Math.floor((j+1)*N/cols));
     let hi=-Infinity,lo=Infinity; for(let i=a;i<b;i++){ if(cs[i].h>hi)hi=cs[i].h; if(cs[i].l<lo)lo=cs[i].l; }
-    buckets.push({o:cs[a].o,c:cs[b-1].c,h:hi,l:lo,last:off+b-1});
+    let q=0; for(let i=a;i<b;i++) q+=cs[i].q||0;
+    buckets.push({o:cs[a].o,c:cs[b-1].c,h:hi,l:lo,q,last:off+b-1});
   }
   let lo=Infinity, hi=-Infinity; for(const k of buckets){ if(k.l<lo)lo=k.l; if(k.h>hi)hi=k.h; }
   if(view.endOff<N*0.2){ for(const m of [plan.sl,plan.tp1,plan.zoneLo,plan.zoneHi]){ lo=Math.min(lo,m); hi=Math.max(hi,m); } }
   const pad=(hi-lo)*0.05||1; lo-=pad; hi+=pad;
   const cw=PW/cols;
-  const y=v=>H-(v-lo)/(hi-lo)*H;
+  const VH=Math.round(H*0.2), PH=H-VH-4;          // 아래 20% = 거래량 영역
+  const y=v=>PH-(v-lo)/(hi-lo)*PH;
+  const qMax=Math.max(...buckets.map(k=>k.q))||1;
 
   g.strokeStyle='#1c2230'; g.lineWidth=1; g.fillStyle='#5d6678'; g.font='10px sans-serif';
   for(let i=0;i<=5;i++){ const v=lo+(hi-lo)*i/5, yy=y(v); g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); g.fillText(fmt(v),PW+4,yy+3); }
+  g.strokeStyle='#252c39'; g.beginPath(); g.moveTo(0,PH+2); g.lineTo(PW,PH+2); g.stroke();
+  buckets.forEach((k,i)=>{ const bh=k.q/qMax*VH; g.fillStyle=k.c>=k.o?'rgba(22,199,132,.45)':'rgba(234,57,67,.45)'; g.fillRect(i*cw+cw*0.1,H-bh,Math.max(cw*0.8,0.8),bh); });
+  g.fillStyle='#5d6678'; g.fillText(fq(qMax),PW+4,H-VH+8);
   const ds=d=>`${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()}`;
-  g.fillText(ds(new Date(cs[0].t)),4,H-4);
-  const t1=ds(new Date(cs[cs.length-1].t)); g.fillText(t1,PW-g.measureText(t1).width-4,H-4);
+  g.fillText(ds(new Date(cs[0].t)),4,PH-4);
+  const t1=ds(new Date(cs[cs.length-1].t)); g.fillText(t1,PW-g.measureText(t1).width-4,PH-4);
 
   g.fillStyle=state.side==='long'?'rgba(22,199,132,.12)':'rgba(234,57,67,.12)';
   g.fillRect(0,y(plan.zoneHi),PW,y(plan.zoneLo)-y(plan.zoneHi));
@@ -429,52 +421,6 @@ function drawChart(){
   cv.addEventListener('dblclick',()=>{ view.count=0; view.endOff=0; $('nBars').value='0'; drawChart(); });
 })();
 
-/* ---------- 계산기 ---------- */
-function applyToCalc(side){
-  const p=side==='long'?state.plans.L:state.plans.S;
-  $('cSide').value=side;
-  const d=dec(p.entry);
-  $('cEntry').value=p.entry.toFixed(d); $('cSl').value=p.sl.toFixed(d); $('cTp').value=p.tp1.toFixed(d);
-  calc(); $('cOut').scrollIntoView({behavior:'smooth',block:'center'});
-}
-function calc(){
-  const side=$('cSide').value, E=+$('cEntry').value, SL=+$('cSl').value, TP=+$('cTp').value;
-  const lev=+$('cLev').value, seed=+$('cSeed').value, risk=+$('cRisk').value/100, fee=+$('cFee').value/100;
-  const out=$('cOut');
-  if(!(E>0&&SL>0&&lev>0&&seed>0&&risk>0)){ out.innerHTML='<span class="sub">진입가·손절가·레버리지·시드·리스크를 입력하세요.</span>'; return; }
-  const warns=[];
-  if(side==='long'&&SL>=E) warns.push('롱인데 손절가가 진입가보다 높아요.');
-  if(side==='short'&&SL<=E) warns.push('숏인데 손절가가 진입가보다 낮아요.');
-  const dist=Math.abs(E-SL);
-  const lossTarget=seed*risk;
-  // 손절 시 손실 = 수량×거리 + 왕복 수수료
-  const qty=lossTarget/(dist+E*fee*2);
-  const notional=qty*E, margin=notional/lev;
-  const mmr=0.005;
-  const liq= side==='long' ? E*(1-1/lev+mmr) : E*(1+1/lev-mmr);
-  if(side==='long'&&SL<=liq) warns.push(`손절가보다 청산가(${fmt(liq)})에 먼저 닿아요. 레버리지를 낮추세요.`);
-  if(side==='short'&&SL>=liq) warns.push(`손절가보다 청산가(${fmt(liq)})에 먼저 닿아요. 레버리지를 낮추세요.`);
-  if(margin>seed) warns.push(`필요 증거금(${margin.toFixed(2)} USDT)이 시드보다 커요. 레버리지를 올리거나 리스크를 줄이세요.`);
-  const feeCost=notional*fee*2;
-  let tpHTML='';
-  if(TP>0){
-    const gain=qty*Math.abs(TP-E)-feeCost;
-    const okDir=(side==='long'&&TP>E)||(side==='short'&&TP<E);
-    if(!okDir) warns.push('목표가 방향이 포지션과 반대예요.');
-    tpHTML=`<div class="kv"><span>목표가 도달 시 수익</span><b class="tp">+${gain.toFixed(2)} USDT (${(gain/seed*100).toFixed(2)}%)</b></div>
-    <div class="kv"><span>손익비</span><b>1 : ${(Math.abs(TP-E)/dist).toFixed(2)}</b></div>`;
-  }
-  out.innerHTML=`
-    <div class="kv"><span>포지션 규모</span><b>${notional.toFixed(2)} USDT</b></div>
-    <div class="kv"><span>수량</span><b>${qty.toPrecision(5)} ${state.sym?state.sym.replace('USDT',''):''}</b></div>
-    <div class="kv"><span>필요 증거금 (${lev}x)</span><b>${margin.toFixed(2)} USDT</b></div>
-    <div class="kv"><span>손절 시 손실</span><b class="sl">-${lossTarget.toFixed(2)} USDT (${(risk*100).toFixed(2)}%)</b></div>
-    ${tpHTML}
-    <div class="kv"><span>예상 청산가 (격리)</span><b>${fmt(liq)}</b></div>
-    <div class="kv"><span>왕복 수수료</span><b>${feeCost.toFixed(2)} USDT</b></div>
-    ${warns.map(w=>`<div class="warn">⚠️ ${w}</div>`).join('')}`;
-}
-
 /* ---------- 실행 ---------- */
 let loadId=0;
 async function run(){
@@ -513,14 +459,13 @@ $('sym').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 $('tf').onchange=run;
 $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nBars',$('nBars').value); drawChart(); };
 $('tLong').onclick=()=>setSide('long'); $('tShort').onclick=()=>setSide('short');
-['cSide','cEntry','cSl','cTp','cLev','cSeed','cRisk','cFee'].forEach(id=>$(id).addEventListener('input',calc));
 
 /* ---------- 실시간 (웹소켓) ---------- */
 let ws=null, wsKey='', reTimer=null;
 function setLive(on, txt){ $('live').innerHTML=`<span class="dot ${on?'on':''}"></span> ${txt}`; }
 function onBar(k){ // 원본 봉 갱신 → 45분봉이면 합치기
   const raw=state.raw, last=raw&&raw.at(-1); if(!last) return;
-  const bar={t:k.t,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v};
+  const bar={t:k.t,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v,q:k.q};
   if(k.t===last.t) Object.assign(last,bar);
   else if(k.t>last.t){ raw.push(bar); if(!state.bucket) closedBar=true; }
   else return;
@@ -541,12 +486,12 @@ function connectWS(ex, sym, tf){
   if(ex==='binance'){
     ws=new WebSocket(`wss://fstream.binance.com/ws/${sym.toLowerCase()}@kline_${TF[tf][0]}`);
     ws.onmessage=e=>{ const k=JSON.parse(e.data).k; if(!k) return;
-      onBar({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,closed:k.x}); };
+      onBar({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,q:+k.q,closed:k.x}); };
   } else {
     ws=new WebSocket('wss://stream.bybit.com/v5/public/linear');
     ws.onopen=()=>{ ws.send(JSON.stringify({op:'subscribe',args:[`kline.${TF[tf][1]}.${sym}`]})); setLive(true,'실시간'); };
     ws.onmessage=e=>{ const m=JSON.parse(e.data); if(!m.data) return;
-      m.data.forEach(k=>onBar({t:+k.start,o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+k.volume,closed:k.confirm})); };
+      m.data.forEach(k=>onBar({t:+k.start,o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+k.volume,q:+k.turnover,closed:k.confirm})); };
   }
   if(ex==='binance') ws.onopen=()=>setLive(true,'실시간');
   ws.onclose=()=>{ setLive(false,'끊김 · 재연결 중…'); reTimer=setTimeout(()=>{ if(wsKey===key){ wsKey=''; connectWS(ex,sym,tf);} },3000); };
