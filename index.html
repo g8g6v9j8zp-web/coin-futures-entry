@@ -53,6 +53,9 @@ canvas{width:100%;height:300px;display:block;border-radius:10px;background:#0f13
 .warn{color:var(--short);font-size:13px;margin-top:6px}
 .err{color:var(--short);font-size:13px;margin-top:8px}
 footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-top:16px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:2px;vertical-align:middle}
+.dot.on{background:var(--long);box-shadow:0 0 6px var(--long);animation:bl 1.6s infinite}
+@keyframes bl{50%{opacity:.35}}
 .loading{opacity:.5;pointer-events:none}
 </style>
 </head>
@@ -73,7 +76,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <div class="quick" id="quick"></div>
   <div class="row" style="margin-top:8px;justify-content:space-between">
-    <label class="sub"><input type="checkbox" id="auto" style="width:auto;padding:0;margin-right:4px">30초마다 자동 갱신</label>
+    <span class="sub" id="live"><span class="dot"></span> 연결 중…</span>
     <span class="sub" id="src"></span>
   </div>
   <div class="err" id="err"></div>
@@ -165,9 +168,9 @@ async function fetchBybit(sym, tf){
   return j.result.list.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).reverse();
 }
 async function getCandles(sym, tf){
-  try { return { c: await fetchBinance(sym, tf), src: 'Binance 선물' }; }
+  try { return { c: await fetchBinance(sym, tf), src: 'Binance 선물', ex:'binance' }; }
   catch(e1){
-    try { return { c: await fetchBybit(sym, tf), src: 'Bybit 선물' }; }
+    try { return { c: await fetchBybit(sym, tf), src: 'Bybit 선물', ex:'bybit' }; }
     catch(e2){ throw new Error(`${sym} 시세를 불러오지 못했어요. 심볼을 확인하세요. (${e1.message} / ${e2.message})`); }
   }
 }
@@ -277,7 +280,7 @@ function planHTML(p, price){
 
 function render(){
   const P=state.plans; if(!P) return;
-  const prev=state.candles.at(-2).c;
+  const prev=state.candles.at(-2).c; P.price=state.candles.at(-1).c;
   $('symLbl').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
   $('price').innerHTML=`${fmt(P.price)} <span class="sub" style="color:${P.price>=prev?'var(--long)':'var(--short)'}">${fpct(pct(P.price,prev))}</span>`;
   $('rsi').textContent=P.R==null?'-':P.R.toFixed(1);
@@ -399,12 +402,13 @@ async function run(){
   $('sym').value=sym.replace('USDT',''); $('err').textContent='';
   document.body.classList.add('loading');
   try{
-    const {c,src}=await getCandles(sym,tf);
+    const {c,src,ex}=await getCandles(sym,tf);
     if(c.length<60) throw new Error('캔들 데이터가 부족해요.');
     state.candles=c; state.sym=sym; state.tf=tf; state.plans=buildPlans(c);
     $('src').textContent=`${src} · ${new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
     store('sym',sym); store('tf',tf);
     render();
+    connectWS(ex, sym, tf);
   }catch(e){ $('err').textContent=e.message; }
   finally{ document.body.classList.remove('loading'); }
 }
@@ -424,8 +428,45 @@ $('tf').onchange=run;
 $('nBars').onchange=()=>{ store('nBars',$('nBars').value); drawChart(); };
 $('tLong').onclick=()=>setSide('long'); $('tShort').onclick=()=>setSide('short');
 ['cSide','cEntry','cSl','cTp','cLev','cSeed','cRisk','cFee'].forEach(id=>$(id).addEventListener('input',calc));
-let timer=null;
-$('auto').onchange=e=>{ clearInterval(timer); if(e.target.checked) timer=setInterval(run,30000); };
+
+/* ---------- 실시간 (웹소켓) ---------- */
+let ws=null, wsKey='', reTimer=null, dirty=false, closedBar=false;
+function setLive(on, txt){ $('live').innerHTML=`<span class="dot ${on?'on':''}"></span> ${txt}`; }
+function onBar(k){ // k: {t,o,h,l,c,v,closed}
+  const cs=state.candles, last=cs.at(-1);
+  if(!last) return;
+  if(k.t===last.t) Object.assign(last,{o:k.o,h:k.h,l:k.l,c:k.c,v:k.v});
+  else if(k.t>last.t){ cs.push({t:k.t,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v}); if(cs.length>1500) cs.shift(); closedBar=true; }
+  if(k.closed) closedBar=true;
+  dirty=true;
+}
+function connectWS(ex, sym, tf){
+  const key=ex+sym+tf;
+  if(ws && wsKey===key && ws.readyState<=1) return;
+  if(ws){ ws.onclose=null; try{ws.close();}catch(e){} }
+  clearTimeout(reTimer); wsKey=key; setLive(false,'연결 중…');
+  if(ex==='binance'){
+    ws=new WebSocket(`wss://fstream.binance.com/ws/${sym.toLowerCase()}@kline_${tf}`);
+    ws.onmessage=e=>{ const k=JSON.parse(e.data).k; if(!k) return;
+      onBar({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,closed:k.x}); };
+  } else {
+    ws=new WebSocket('wss://stream.bybit.com/v5/public/linear');
+    ws.onopen=()=>{ ws.send(JSON.stringify({op:'subscribe',args:[`kline.${BYBIT_TF[tf]}.${sym}`]})); setLive(true,'실시간'); };
+    ws.onmessage=e=>{ const m=JSON.parse(e.data); if(!m.data) return;
+      m.data.forEach(k=>onBar({t:+k.start,o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+k.volume,closed:k.confirm})); };
+  }
+  if(ex==='binance') ws.onopen=()=>setLive(true,'실시간');
+  ws.onclose=()=>{ setLive(false,'끊김 · 재연결 중…'); reTimer=setTimeout(()=>{ if(wsKey===key){ wsKey=''; connectWS(ex,sym,tf);} },3000); };
+  ws.onerror=()=>{ try{ws.close();}catch(e){} };
+}
+// 1초마다 화면 갱신, 봉 마감 시 진입가/목표가 재계산
+setInterval(()=>{
+  if(!dirty||!state.candles.length) return; dirty=false;
+  if(closedBar){ closedBar=false; state.plans=buildPlans(state.candles); }
+  render();
+},1000);
+// 앱으로 돌아오면 최신 데이터로 다시 불러오기
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && (!ws||ws.readyState>1)) run(); });
 window.addEventListener('resize',drawChart);
 
 const ls=load('sym'), lt=load('tf');
