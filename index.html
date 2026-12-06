@@ -213,7 +213,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </details>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note"><span id="maLegend">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200</span> · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 패턴선: 초록 = 상승, 빨강 = 하락, 파랑 = 방향 미정 · 오른쪽 가로막대 = 매물대(보이는 구간 기준), 주황선 = POC(최다 거래 가격)</div>
+  <div class="note"><span id="maLegend">노란선 EMA20 · 파란선 EMA50 · 보라선 EMA200</span> · 아래 막대 = 거래량(USDT) · 그 아래 = RSI, 맨 아래 = OBV · 실선 = 일반 다이버전스(D, OD), 점선 = 히든(H, OH) · 초록 = 롱 쪽, 빨강 = 숏 쪽 · 패턴선: 초록 = 상승, 빨강 = 하락, 파랑 = 방향 미정 · 오른쪽 가로막대 = 매물대(보이는 구간 기준)</div>
 </section>
 
 
@@ -407,7 +407,6 @@ function volumeProfile(c, from, to, lo, hi, nb=48){
 function vpAt(prof, price){
   const sorted=prof.bins.map(x=>x.tot).sort((a,b)=>a-b), q=f=>sorted[Math.floor(f*(sorted.length-1))];
   const b=prof.bins.find(x=>price>=x.p0&&price<=x.p1); if(!b) return 'out';
-  if(prof.poc && Math.abs(price-prof.pocPrice)<=prof.step*1.5) return 'poc';
   if(b.tot>=q(0.7)) return 'thick'; if(b.tot<=q(0.3)) return 'thin'; return 'mid';
 }
 function atrSeries(c, p=14){
@@ -1116,7 +1115,7 @@ function renderVSA(P){
 /* ==================== 통합 롱/숏 판단 ====================
    지금까지 만든 기능들의 판단을 점수로 합산 (켜져 있는 기능만)
    → 점수 차이 3점 이상이면 그쪽 우위, 아니면 관망
-   → 진입 구간: 각 기능이 가리키는 가격(다이버전스 저점, VSA 준비 가격, 패턴 돌파선, POC, 200·400선, 지지·저항)을
+   → 진입 구간: 각 기능이 가리키는 가격(다이버전스 저점, VSA 준비 가격, 패턴 돌파선, 매물대, 200·400선, 지지·저항)을
       0.6 ATR 안끼리 묶어서 가장 근거가 많은 곳 (현재가 4 ATR 이내) */
 function comboAnalyze(P, divItems){
   const c=state.candles, n=c.length-1, price=c[n].c, A=P.A, rows=[];
@@ -1156,10 +1155,8 @@ function comboAnalyze(P, divItems){
     const lines = P.FL && P.mas ? P.mas.filter(([pd])=>pd===200||pd===400).map(([pd,arr])=>[`${pd}선`,arr[n]]) : [['EMA200',P.E200]];
     lines.forEach(([nm,v])=>{ if(v==null) return; if(price>v){ l+=0.5; w.push(`${nm} 위`); } else { s+=0.5; w.push(`${nm} 아래`); } });
     add('장기 이평선', l, s, w.join(', ')||'-'); }
-  // 9 매물대 POC
   const f=Math.max(0,n-500); let lo=Infinity,hi=-Infinity; for(let i=f;i<=n;i++){ if(c[i].l<lo)lo=c[i].l; if(c[i].h>hi)hi=c[i].h; }
   const vp=volumeProfile(c,f,n+1,lo,hi,48);
-  if(on('tg_vp') && vp.poc) add('매물대 POC', price>vp.pocPrice?0.5:0, price<vp.pocPrice?0.5:0, `POC ${fmt(vp.pocPrice)} ${price>vp.pocPrice?'위 (아래가 지지)':'아래 (위가 저항)'}`);
   // 10 RSI 과열
   if(on('tg_rsip') && P.R!=null) add('RSI 과열', P.R<=P.RLO?0.5:0, P.R>=P.RHI?0.5:0, `RSI ${P.R.toFixed(0)}${P.R>=P.RHI?' 과매수':P.R<=P.RLO?' 과매도':''}`);
 
@@ -1176,8 +1173,7 @@ function comboAnalyze(P, divItems){
     V.lines.filter(l=>l.st==='wait').forEach(l=>push(l.p, 1.5, 'VSA 재시험 대기선', 'long', l.p-0.3*A)); }
   if(on('tg_pat')) P.pats.forEach(pt=>{ if(pt.status==='confirmed' && n-pt.bi<=20 && pt.h) push(pt.bp, 2, `${patName(pt)} 돌파선 되돌림`, pt.dir==='bull'?'long':'short', pt.dir==='bull'?pt.bp-1*A:pt.bp+1*A);
     else if(pt.status==='forming' && pt.h){ if(pt.dir!=='bear') push(pt.dn(n),1,`${patName(pt)} 하단`,'long',pt.dn(n)-0.5*A); if(pt.dir!=='bull') push(pt.up(n),1,`${patName(pt)} 상단`,'short',pt.up(n)+0.5*A); } });
-  if(on('tg_vp') && vp.poc) push(vp.pocPrice, 1.5, 'POC', price>vp.pocPrice?'long':'short', null);
-  if(on('tg_vp')) vp.bins.filter(b=>b!==vp.poc).sort((a,b)=>b.tot-a.tot).slice(0,4).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
+  if(on('tg_vp')) vp.bins.slice().sort((a,b)=>b.tot-a.tot).slice(0,5).forEach(b=>{ const m=(b.p0+b.p1)/2; push(m, 0.8, '두꺼운 매물대', price>m?'long':'short', null); });
   if(on('tg_ema')) (P.FL&&P.mas ? P.mas.filter(([pd])=>[50,100,200,400,800].includes(pd)).map(([pd,arr])=>[`${pd}선`,arr[n],pd>=200?1.5:0.8]) : [['EMA50',P.E50,0.8],['EMA200',P.E200,1.5]])
     .forEach(([nm,v,w])=>{ if(v!=null) push(v, w, nm, price>v?'long':'short', null); });
   P.lv.forEach(l=>push(l.p, 0.6+Math.min(l.touches,4)*0.3, `지지/저항 ${l.touches>5?'여러':l.touches}번`, l.p<price?'long':'short', null));
@@ -1407,7 +1403,7 @@ function render(){
     let lo=Infinity,hi=-Infinity; for(let i=f;i<c0.length;i++){ if(c0[i].l<lo)lo=c0[i].l; if(c0[i].h>hi)hi=c0[i].h; }
     rp=volumeProfile(c0,f,c0.length,lo,hi,48);
   }
-  $('biasNote').textContent=P.why.concat(rp&&rp.poc?[`매물대 POC(최근 500봉) ${fmt(rp.pocPrice)} · 현재가 ${P.price>=rp.pocPrice?'위':'아래'}`]:[]).join(' · ');
+  $('biasNote').textContent=P.why.join(' · ');
   const box=$('divBox'), c=state.candles, last=c.length-1;
   const recent=P.divs.filter(d=>divOn(d) && last-d.i2<=20);
   const latest={}; recent.forEach(d=>latest[d.src]=d);
@@ -1493,7 +1489,7 @@ function render(){
         ${D.msg?`<span style="color:var(--short)">${D.msg}</span><br>`:''}
         ${D.tp?`💰 ${D.tp}<br>`:''}
         ${(()=>{ const a=D.state==='invalid'?null:htfAgainst(D.type); if(!a) return ''; if(a.against.length) return `<span style="color:var(--acc)">🧭 상위 봉(${a.against.join('·')}) ${bull?'하락':'상승'} → 역추세, 짧게·소액으로</span><br>`; if(a.with_.length) return `🧭 상위 봉(${a.with_.join('·')})도 같은 방향 → 신뢰도↑<br>`; return ''; })()}
-        ${rp&&D.state!=='invalid'?(()=>{ const z=vpAt(rp,D.pv); return z==='poc'?'📊 POC 근처 자리 → 신뢰도↑<br>':z==='thick'?'📊 두꺼운 매물대 자리 → 신뢰도↑<br>':z==='thin'?'<span style="color:var(--acc)">📊 얇은 매물대 자리 → 쉽게 뚫릴 수 있음</span><br>':''; })():''}
+        ${rp&&D.state!=='invalid'?(()=>{ const z=vpAt(rp,D.pv); return z==='thick'?'📊 두꺼운 매물대 자리 → 신뢰도↑<br>':z==='thin'?'<span style="color:var(--acc)">📊 얇은 매물대 자리 → 쉽게 뚫릴 수 있음</span><br>':''; })():''}
         <span class="sub">손절 기준: ${bull?'저점':'고점'} ${fmt(D.pv)} ${bull?'이탈':'돌파'} · 상위 봉도 확인</span></div>`;
     });
     box.innerHTML=html;
@@ -1591,12 +1587,6 @@ function drawChart(){
       g.fillStyle='rgba(22,199,132,.18)'; g.fillRect(PWc-wB-wS,y0,wB,bh);
       g.fillStyle='rgba(234,57,67,.18)'; g.fillRect(PWc-wS,y0,wS,bh);
     });
-    if(vp.poc){
-      const yp=y(vp.pocPrice); g.strokeStyle='#fb923c'; g.lineWidth=1.2; g.setLineDash([6,3]);
-      g.beginPath(); g.moveTo(0,yp); g.lineTo(PW,yp); g.stroke(); g.setLineDash([]); g.lineWidth=1;
-      g.fillStyle='#fb923c'; g.fillRect(PW,yp-8,64,16); g.fillStyle='#0b0e14'; g.font='bold 10px sans-serif';
-      g.fillText('POC '+fmt(vp.pocPrice),PW+2,yp+3); g.font='10px sans-serif';
-    }
   }
   // 캔들
   buckets.forEach((k,i)=>{
