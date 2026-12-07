@@ -185,6 +185,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
     </select>
   </div>
   <canvas id="chart"></canvas>
+  <button id="expBtn" style="width:100%;margin-top:8px;font-size:13px">📤 지금 코인·봉 데이터 내보내기 (CSV 파일)</button>
   <div class="note" id="barInfo"></div>
   <div class="note">▲ 강세 / ▼ 약세 (굵은 것 = 큰 신호, 회색 = 배경이 반대라 약함) · 초록 점선 = 재시험 대기선 · L/S = 진입 신호 · 가격 칸 아래 띠 = 간단 추세 규칙 (파랑 상승 / 빨강 하락) · 아래 막대 = 거래량 · 맨 아래 = RSI(14) · 다이버전스 선: 초록 = 상승(롱 쪽), 빨강 = 하락(숏 쪽), 실선 D = 일반, 점선 H = 히든</div>
 </section>
@@ -980,6 +981,15 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 const sensTxt=()=>{ const t=SENS[$('sens').value]||SENS.normal; $('sensNote').textContent=`거래량 많음 = 평균의 ${t.hi}배↑ · 아주 많음 ${t.ul}배↑ · 좁은 봉 = 평균 크기의 ${t.nar}배↓ · 넓은 봉 ${t.wid}배↑ · 거래량 적음 = 직전 2봉${t.low<1?'의 '+t.low+'배':''}보다 적음`; };
 { const v=load('sens'); if(v) $('sens').value=v; sensTxt(); }
 $('sens').onchange=()=>{ store('sens',$('sens').value); sensTxt(); if(state.candles.length) state.vsa=analyze(state.candles); render(); };
+// 백테스트 분석용: 불러온 봉 전체를 CSV 파일로 저장
+$('expBtn').onclick=()=>{
+  const c=state.candles; if(!c.length) return;
+  const rows=['t,o,h,l,c,v,q'].concat(c.map(k=>`${k.t},${k.o},${k.h},${k.l},${k.c},${k.v},${k.q}`));
+  const blob=new Blob([rows.join('\n')],{type:'text/csv'}), url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=`${state.sym}_${state.tf}_${c.length}.csv`;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); },2000);
+  showAlert(`📤 <b>${state.sym} ${state.tf}봉 ${c.length.toLocaleString()}개</b> 파일로 저장했어요.<br>Claude 채팅에 첨부해서 보내주세요.`,'good');
+};
 $('pLongBtn').onclick=()=>paperOpen('long');
 $('pShortBtn').onclick=()=>paperOpen('short');
 ['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
