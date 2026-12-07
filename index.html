@@ -103,6 +103,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_tl" checked>추세선</label>
       <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
       <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
+      <label><input type="checkbox" id="tg_dbl" checked>쌍바닥 W (전저점 살짝 깨고 반등 + 거래량 + 다이버전스)</label>
       <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
       <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
       <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
@@ -116,6 +117,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div id="nowBox"></div>
   <div id="bgBox"></div>
   <div id="divBox"></div>
+  <div id="dblBox"></div>
 </section>
 
 <section class="card">
@@ -130,7 +132,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="note" id="barInfo"></div>
   <button id="allBtn" style="display:none;width:100%;margin-top:8px;font-size:13px">📥 과거 전부 불러오기 (오래 걸리고 폰이 느려질 수 있어요)</button>
   <button id="expBtn" style="width:100%;margin-top:8px;font-size:13px">📤 불러온 봉 CSV 파일로 저장 (Claude한테 보내기용)</button>
-  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간 · 맨 아래 보라선 = RSI(14) · 다이버전스 선: 초록 = 상승, 빨강 = 하락, 실선 D = 일반, 점선 H = 히든</div>
+  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간 · 맨 아래 보라선 = RSI(14) · 다이버전스 선: 초록 = 상승, 빨강 = 하락, 실선 D = 일반, 점선 H = 히든 · 하늘색 W = 쌍바닥 (점선 = 전저점→새 저점)</div>
 </section>
 
 <section class="card">
@@ -470,6 +472,51 @@ function findDivergences(c, rs, e50){
   return out;
 }
 const divOn=d=>on(d.hidden?'tg_div_h':'tg_div_r');
+
+/* ---------- 쌍바닥 W (책 밖 기능, 표시만) ----------
+   1) 확정된 전저점(좌5·우3 봉)이 있고  2) 5~60봉 뒤 그 저점을 '살짝'(평균 봉 크기 0.7배 이내) 깸
+   3) 깬 봉부터 3봉 안에 종가가 전저점 위로 복귀  4) 그 사이 거래량이 최근 20봉 평균의 1.3배 이상
+   5) 새 저점의 RSI가 전저점 RSI보다 높음 (상승 다이버전스) */
+function findDoubleBottoms(c, rs){
+  const n=c.length, end=n-2, out=[], L=5, R=3, piv=[];
+  const ps=new Float64Array(n+1), pv=new Float64Array(n+1);
+  for(let i=0;i<n;i++){ ps[i+1]=ps[i]+(c[i].h-c[i].l); pv[i+1]=pv[i]+c[i].v; }
+  let used=-1;
+  for(let i=25;i<=end;i++){
+    const q=i-R;   // q 저점이 i에서 확정
+    if(q>=L){ let ok=true; for(let j=q-L;j<=i&&ok;j++){ if(j!==q&&(j<q?c[j].l<=c[q].l:c[j].l<c[q].l)) ok=false; } if(ok) piv.push(q); }
+    const aS=(ps[i]-ps[i-20])/20, aV=(pv[i]-pv[i-20])/20;
+    if(c[i].c<=c[i-1].c && c[i].c<=c[i].o) continue;   // 반등 봉(양봉 또는 오른 봉)에서만
+    for(let t=piv.length-1;t>=0;t--){
+      const p=piv[t]; if(i-p>60) break; if(p<=used||i-p<5) continue;
+      const pl=c[p].l; if(c[i].c<=pl) continue;
+      // 최근 3봉(i-2..i) 안에 전저점 아래로 찍은 봉
+      let b=-1, lo=Infinity, vmax=0;
+      for(let j=Math.max(p+R+1,i-2);j<=i;j++){ if(c[j].l<lo){ lo=c[j].l; b=j; } if(c[j].v>vmax) vmax=c[j].v; }
+      if(b<0||lo>=pl||pl-lo>0.7*aS) continue;
+      let brokeBefore=false; for(let j=p+1;j<Math.max(p+R+1,i-2);j++) if(c[j].l<pl){ brokeBefore=true; break; }
+      if(brokeBefore) continue;
+      if(vmax<1.3*aV) continue;
+      if(rs[b]==null||rs[p]==null||rs[b]<=rs[p]) continue;
+      out.push({i,p,b,lo,pl,vx:vmax/aV}); used=p; break;
+    }
+  }
+  return out;
+}
+function renderDbl(){
+  const box=$('dblBox'), c=state.candles, W=state.dbl;
+  if(!on('tg_dbl')||!W){ box.innerHTML=''; return; }
+  const last=c.length-1, w=W.filter(x=>last-x.i<=20).at(-1);
+  if(!w){ box.innerHTML='<div class="dv"><b>W 쌍바닥</b> <span class="sub">· 책 밖 기능, 참고용</span><br><span class="sub">최근 20봉 안에 없음</span></div>'; return; }
+  let bad=false; for(let j=w.i+1;j<=last;j++) if(c[j].c<w.lo){ bad=true; break; }
+  box.innerHTML=`<div class="dv ${bad?'':'bull'}"><b>W 쌍바닥</b> · ${bad?'❌ 무효':'✅ 유효'} <span class="sub">· 책 밖 기능, 참고용</span><br>
+    ${last-w.i}봉 전 · 전저점 ${fmt(w.pl)}을 ${fmt(w.lo)}까지 살짝 깨고 (${((w.lo/w.pl-1)*100).toFixed(2)}%) 다시 위로 마감<br>
+    거래량 평균의 ${w.vx.toFixed(1)}배 · RSI ${state.rs[w.p].toFixed(0)} → ${state.rs[w.b].toFixed(0)} (상승 다이버전스)<br>
+    <span class="sub">무효 기준: 종가가 새 저점 ${fmt(w.lo)} 아래로</span></div>`;
+  const key=state.sym+state.tf+c[w.i].t;
+  if(on('tg_alert')&&!state.quiet&&!bad&&w.i===last-1&&key!==renderDbl.k){ renderDbl.k=key;
+    showAlert(`W <b>쌍바닥</b> · ${state.sym} ${state.tf}<br>전저점 ${fmt(w.pl)} 살짝 깨고 반등 · 거래량 ${w.vx.toFixed(1)}배 · RSI 다이버전스<br>무효 기준 ${fmt(w.lo)}`); }
+}
 function divStatus(d, c){
   const last=c.length-1, bull=d.type==='bull', pv=bull?c[d.i2].l:c[d.i2].h;
   for(let i=d.i2+1;i<=last;i++) if(bull?c[i].c<pv:c[i].c>pv) return {ok:false,pv,msg:`${bull?'저점':'고점'} ${fmt(pv)} ${bull?'이탈':'돌파'} 마감 → 무효`};
@@ -501,7 +548,7 @@ function analyze(){
   o.htf=on('tg_htf')&&state.H?state.H.arr:null;
   state.R=vsa(c,o);
   state.tl=trendLines(c);
-  const cl=c.map(k=>k.c); state.rs=rsiSeries(cl,14); state.divs=findDivergences(c,state.rs,ema(cl,50));
+  const cl=c.map(k=>k.c); state.rs=rsiSeries(cl,14); state.divs=findDivergences(c,state.rs,ema(cl,50)); state.dbl=findDoubleBottoms(c,state.rs);
 }
 
 /* ---------- 알림 ---------- */
@@ -596,7 +643,7 @@ function render(){
     return `<div class="it"><span class="sub">${tstr(c[s.i].t)}</span> <span class="${!s.real?'ne':s.side==='bull'?'bu':'be'}">${s.side==='bull'?'▲':'▼'} ${I[0]}</span>${s.major?' ★':''}${s.real?'':' <span class="sub">(배경/위치 안 맞음)</span>'}<br><span class="sub">${I[3]}</span></div>`; }).join(''):'<div class="sub">아직 신호가 없어요.</div>';
 
 
-  renderDiv();
+  renderDiv(); renderDbl();
   drawChart();
 }
 
@@ -718,6 +765,16 @@ function drawChart(){
     g.setLineDash([]); g.lineWidth=1; g.fillStyle=col; g.font='bold 10px sans-serif';
     g.fillText(d.hidden?'H':'D',x2-3,bull?Math.min(PH-8,y(p2)+40):Math.max(12,y(p2)-36)); g.font='10px sans-serif';
   });
+  // 쌍바닥 W
+  if(on('tg_dbl')&&state.dbl) state.dbl.forEach(w=>{
+    if(w.i<off||w.p<off||w.i>=off+N) return;
+    const x1=xOf(w.p), x2=xOf(w.b), xw=xOf(w.i);
+    g.strokeStyle='#38bdf8'; g.lineWidth=1.4; g.setLineDash([2,2]);
+    g.beginPath(); g.moveTo(x1,y(w.pl)); g.lineTo(x2,y(w.lo)); g.stroke(); g.setLineDash([]); g.lineWidth=1;
+    const yy=Math.min(PH-10,y(w.lo)+12);
+    g.fillStyle='#38bdf8'; g.beginPath(); g.roundRect?g.roundRect(xw-7,yy-6,14,12,3):g.rect(xw-7,yy-6,14,12); g.fill();
+    g.fillStyle='#0b0e14'; g.font='bold 9px sans-serif'; g.fillText('W',xw-g.measureText('W').width/2,yy+3.5); g.font='10px sans-serif';
+  });
   // 열린 포지션 선
   const tag=(v,col,t,dash)=>{ if(v==null||v<lo||v>hi) return; const yy=y(v); g.strokeStyle=col; g.setLineDash(dash?[6,3]:[]); g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); g.setLineDash([]);
     g.fillStyle=col; g.fillRect(PW,yy-8,right,16); g.fillStyle='#0b0e14'; g.font='bold 10px sans-serif'; g.fillText(t,PW+2,yy+3); g.font='10px sans-serif'; };
@@ -822,7 +879,7 @@ const sensTxt=()=>{ const t=SENS[$('sens').value]||SENS.normal; $('sensNote').te
 { const v=load('sens'); if(v) $('sens').value=v; sensTxt(); }
 $('sens').onchange=()=>{ store('sens',$('sens').value); sensTxt(); if(state.candles.length){ analyze(); render(); } };
 const RE=['tg_htf','tg_loc','tg_trx','tg_short'];
-['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert','tg_rsip','tg_div_r','tg_div_h'].forEach(id=>{
+['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert','tg_rsip','tg_div_r','tg_div_h','tg_dbl'].forEach(id=>{
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
