@@ -412,8 +412,8 @@ function htfBg(c, tf, o){
 }
 
 // 책의 추세선: 상승 = 저점 2개 + 사이 고점 평행선, 하락 = 고점 2개 + 사이 저점 평행선
-function trendLines(c, L=8){
-  const n=c.length, from=Math.max(L,n-800), lows=[], highs=[];
+function trendLines(c, L=8, n=c.length){
+  const from=Math.max(L,n-800), lows=[], highs=[];
   for(let i=from;i<n-L;i++){
     let isL=true, isH=true;
     for(let j=i-L;j<=i+L&&(isL||isH);j++){ if(j===i) continue; if(c[j].l<=c[i].l) isL=false; if(c[j].h>=c[i].h) isH=false; }
@@ -642,7 +642,7 @@ function drawChart(){
     g.fillRect(x1,y(z.hi),x2-x1,Math.max(2,y(z.lo)-y(z.hi)));
   });
   // 추세선
-  const tl=state.tl;
+  const tl=view.endOff>0?trendLines(C,8,off+N):state.tl;   // 과거로 밀면 그 시점 기준 추세선
   if(on('tg_tl')&&tl&&tl.b>=off-200){
     const a=Math.max(tl.a,off), e=off+N-1;
     g.strokeStyle='#f0b90b'; g.setLineDash([6,4]); g.lineWidth=1.3;
