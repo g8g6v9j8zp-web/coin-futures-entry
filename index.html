@@ -57,6 +57,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 #alertBar.w{background:#713f12;border-color:var(--acc)}
 #alertBar button{position:absolute;right:6px;top:6px;background:none;border:none;color:#fff;font-size:18px;padding:4px 8px}
 .loading{opacity:.5;pointer-events:none}
+.dv{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border-left:3px solid var(--sub);font-size:14px;line-height:1.6}
+.dv.bull{border-color:var(--long)}.dv.bear{border-color:var(--short)}
 </style>
 </head>
 <body>
@@ -101,6 +103,9 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_tl" checked>추세선</label>
       <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
       <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
+      <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
+      <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
+      <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
     </div>
   </details>
 </section>
@@ -110,6 +115,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="price" id="price">-</div>
   <div id="nowBox"></div>
   <div id="bgBox"></div>
+  <div id="divBox"></div>
 </section>
 
 <section class="card">
@@ -124,7 +130,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="note" id="barInfo"></div>
   <button id="allBtn" style="display:none;width:100%;margin-top:8px;font-size:13px">📥 과거 전부 불러오기 (오래 걸리고 폰이 느려질 수 있어요)</button>
   <button id="expBtn" style="width:100%;margin-top:8px;font-size:13px">📤 불러온 봉 CSV 파일로 저장 (Claude한테 보내기용)</button>
-  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간</div>
+  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간 · 맨 아래 보라선 = RSI(14) · 다이버전스 선: 초록 = 상승, 빨강 = 하락, 실선 D = 일반, 점선 H = 히든</div>
 </section>
 
 <section class="card">
@@ -427,12 +433,75 @@ function trendLines(c, L=8){
 }
 /*END*/
 
+/* ---------- RSI 다이버전스 (책 밖 기능, 표시만 · L/S/✕에는 영향 없음) ---------- */
+function ema(arr, p){
+  const out=new Array(arr.length).fill(null); if(arr.length<p) return out;
+  const k=2/(p+1); let s=0; for(let i=0;i<p;i++) s+=arr[i];
+  out[p-1]=s/p; for(let i=p;i<arr.length;i++) out[i]=arr[i]*k+out[i-1]*(1-k);
+  return out;
+}
+function rsiSeries(cl, p=14){
+  const out=new Array(cl.length).fill(null); if(cl.length<=p) return out;
+  let g=0,l=0; for(let i=1;i<=p;i++){ const d=cl[i]-cl[i-1]; d>0?g+=d:l-=d; }
+  g/=p; l/=p; out[p]=l===0?100:100-100/(1+g/l);
+  for(let i=p+1;i<cl.length;i++){ const d=cl[i]-cl[i-1]; g=(g*(p-1)+Math.max(d,0))/p; l=(l*(p-1)+Math.max(-d,0))/p; out[i]=l===0?100:100-100/(1+g/l); }
+  return out;
+}
+// 일반: 가격 저점↓ RSI 저점↑ (상승) / 가격 고점↑ RSI 고점↓ (하락)
+// 히든: 가격 저점↑ RSI 저점↓ (상승추세 지속) / 가격 고점↓ RSI 고점↑ (하락추세 지속)
+function findDivergences(c, rs, e50){
+  const L=5, R=3, out=[]; let pl=null, ph=null, end=c.length-1-R;
+  for(let i=L+15;i<end;i++){
+    let isL=true, isH=true;
+    for(let j=i-L;j<=i+R&&(isL||isH);j++){ if(j===i) continue;
+      if(j<i?c[j].l<=c[i].l:c[j].l<c[i].l) isL=false;
+      if(j<i?c[j].h>=c[i].h:c[j].h>c[i].h) isH=false; }
+    if(isL&&rs[i]!=null){
+      if(pl!=null&&i-pl<=60&&i-pl>=4){ const p1=c[pl].l,p2=c[i].l,r1=rs[pl],r2=rs[i];
+        if(p2<p1&&r2>r1&&Math.min(r1,r2)<35) out.push({type:'bull',hidden:false,i1:pl,i2:i,conf:i+R});
+        else if(p2>p1&&r2<r1&&e50[i]!=null&&c[i].c>e50[i]) out.push({type:'bull',hidden:true,i1:pl,i2:i,conf:i+R}); }
+      pl=i; }
+    if(isH&&rs[i]!=null){
+      if(ph!=null&&i-ph<=60&&i-ph>=4){ const p1=c[ph].h,p2=c[i].h,r1=rs[ph],r2=rs[i];
+        if(p2>p1&&r2<r1&&Math.max(r1,r2)>65) out.push({type:'bear',hidden:false,i1:ph,i2:i,conf:i+R});
+        else if(p2<p1&&r2>r1&&e50[i]!=null&&c[i].c<e50[i]) out.push({type:'bear',hidden:true,i1:ph,i2:i,conf:i+R}); }
+      ph=i; }
+  }
+  return out;
+}
+const divOn=d=>on(d.hidden?'tg_div_h':'tg_div_r');
+function divStatus(d, c){
+  const last=c.length-1, bull=d.type==='bull', pv=bull?c[d.i2].l:c[d.i2].h;
+  for(let i=d.i2+1;i<=last;i++) if(bull?c[i].c<pv:c[i].c>pv) return {ok:false,pv,msg:`${bull?'저점':'고점'} ${fmt(pv)} ${bull?'이탈':'돌파'} 마감 → 무효`};
+  return {ok:true,pv};
+}
+let lastDivAlert='';
+function renderDiv(){
+  const box=$('divBox'), c=state.candles, D=state.divs, rs=state.rs;
+  if(!D||(!on('tg_div_r')&&!on('tg_div_h'))){ box.innerHTML=''; return; }
+  const last=c.length-1, r=rs[last-1];
+  const d=D.filter(x=>divOn(x)&&last-x.i2<=20).at(-1);
+  let h=`<div class="dv"><b>📐 RSI 다이버전스</b> <span class="sub">RSI(14) ${r!=null?r.toFixed(0):'-'} · 책 밖 기능, 참고용</span>`;
+  if(!d){ box.innerHTML=h+'<br><span class="sub">최근 20봉 안에 다이버전스 없음</span></div>'; return; }
+  const S=divStatus(d,c), bull=d.type==='bull', name=`${d.hidden?'히든':'일반'} ${bull?'상승':'하락'} 다이버전스`;
+  const mean=d.hidden?(bull?'오르는 중 눌림 끝 → 상승 이어질 가능성':'내리는 중 반등 끝 → 하락 이어질 가능성'):(bull?'내리는 힘이 약해짐 → 반등 가능성':'오르는 힘이 약해짐 → 하락 가능성');
+  const bg=state.R&&state.R.bgNow.s, same=bg&&(bg>0)===bull;
+  h+=`<div class="dv ${S.ok?(bull?'bull':'bear'):''}" style="margin-top:6px"><b>${name}</b> · ${S.ok?'✅ 유효':'❌ 무효'}<br>${mean} · ${last-d.i2}봉 전 ${bull?'저점':'고점'} ${fmt(S.pv)}<br>
+    ${S.ok?`<span class="sub">무효 기준: 종가가 ${fmt(S.pv)} ${bull?'아래로':'위로'}</span>`:`<span style="color:var(--short)">${S.msg}</span>`}
+    ${S.ok&&bg?`<br>📊 VSA 배경 ${bg>0?'강세':'약세'} → ${same?'<b>같은 방향</b>':'<span style="color:var(--acc)">반대 방향, 조심</span>'}`:''}</div></div>`;
+  box.innerHTML=h;
+  const key=state.sym+state.tf+c[d.i2].t+d.type+d.hidden;
+  if(on('tg_alert')&&!state.quiet&&S.ok&&d.conf===last-1&&key!==lastDivAlert){ lastDivAlert=key;
+    showAlert(`📐 <b>RSI ${name}</b> · ${state.sym} ${state.tf}<br>${mean}<br>무효 기준 ${fmt(S.pv)}`, bull?'':'s'); }
+}
+
 function analyze(){
   const c=state.candles, o={sens:$('sens').value, loc:on('tg_loc'), trx:on('tg_trx'), short:on('tg_short')};
   state.H=htfBg(c, state.tf, o);
   o.htf=on('tg_htf')&&state.H?state.H.arr:null;
   state.R=vsa(c,o);
   state.tl=trendLines(c);
+  const cl=c.map(k=>k.c); state.rs=rsiSeries(cl,14); state.divs=findDivergences(c,state.rs,ema(cl,50));
 }
 
 /* ---------- 알림 ---------- */
@@ -527,6 +596,7 @@ function render(){
     return `<div class="it"><span class="sub">${tstr(c[s.i].t)}</span> <span class="${!s.real?'ne':s.side==='bull'?'bu':'be'}">${s.side==='bull'?'▲':'▼'} ${I[0]}</span>${s.major?' ★':''}${s.real?'':' <span class="sub">(배경/위치 안 맞음)</span>'}<br><span class="sub">${I[3]}</span></div>`; }).join(''):'<div class="sub">아직 신호가 없어요.</div>';
 
 
+  renderDiv();
   drawChart();
 }
 
@@ -540,7 +610,8 @@ function viewRange(){
 }
 function drawChart(){
   const cv=$('chart'), R=state.R; if(!R||!state.candles.length) return;
-  const GAP=6, VH=80, PH=360, H=PH+GAP+VH;
+  const showR=on('tg_rsip'), RH=showR?90:0;
+  const GAP=6, VH=80, PH=360, H=PH+GAP+VH+(showR?GAP+RH:0);
   cv.style.height=H+'px';
   const dpr=window.devicePixelRatio||1, W=cv.clientWidth;
   cv.width=W*dpr; cv.height=H*dpr;
@@ -583,6 +654,17 @@ function drawChart(){
   g.strokeStyle='#252c39'; g.beginPath(); g.moveTo(0,vt-GAP/2); g.lineTo(PW,vt-GAP/2); g.stroke();
   bk.forEach((k,i)=>{ const bh=k.v/vMax*VH; g.fillStyle=k.c>=k.o?'rgba(22,199,132,.55)':'rgba(234,57,67,.55)'; g.fillRect(i*cw+cw*0.1,vb-bh,Math.max(cw*0.8,0.8),bh); });
   g.fillStyle='#5d6678'; g.fillText(fq(vMax),PW+4,vt+8); g.fillText('거래량',4,vt+10);
+  // RSI 칸
+  const rt=vb+GAP, ry=v=>rt+(100-v)/100*RH, rs=state.rs;
+  if(showR&&rs){
+    g.strokeStyle='#252c39'; g.beginPath(); g.moveTo(0,rt-GAP/2); g.lineTo(PW,rt-GAP/2); g.stroke();
+    g.setLineDash([3,3]);
+    [[70,'rgba(234,57,67,.5)'],[50,'#252c39'],[30,'rgba(22,199,132,.5)']].forEach(([v,col])=>{ g.strokeStyle=col; g.beginPath(); g.moveTo(0,ry(v)); g.lineTo(PW,ry(v)); g.stroke(); g.fillStyle='#5d6678'; g.fillText(String(v),PW+4,ry(v)+3); });
+    g.setLineDash([]);
+    g.strokeStyle='#c084fc'; g.lineWidth=1.2; g.beginPath(); let st=false;
+    bk.forEach((k,i)=>{ const v=rs[k.last]; if(v==null) return; const x=i*cw+cw/2; st?g.lineTo(x,ry(v)):(g.moveTo(x,ry(v)),st=true); });
+    g.stroke(); g.lineWidth=1; g.fillStyle='#c084fc'; g.fillText('RSI',4,rt+10);
+  }
   // 캔들
   bk.forEach((k,i)=>{
     const x=i*cw+cw/2, up=k.c>=k.o; g.strokeStyle=g.fillStyle=up?'#16c784':'#ea3943';
@@ -624,6 +706,17 @@ function drawChart(){
     if(!inV(e.i)) return; const x=xOf(e.i), yy=y(e.px), s=4;
     g.strokeStyle='#f0b90b'; g.lineWidth=2; g.beginPath(); g.moveTo(x-s,yy-s); g.lineTo(x+s,yy+s); g.moveTo(x+s,yy-s); g.lineTo(x-s,yy+s); g.stroke(); g.lineWidth=1;
     if(cw>=4){ const t=e.why==='손절'?'손절':e.why.includes('거래량')?'거래량':e.why.includes('추세')?'추세':'반대신호'; g.fillStyle='#f0b90b'; g.font='bold 9px sans-serif'; g.fillText(t,x+7,yy+3); g.font='10px sans-serif'; }
+  });
+  // RSI 다이버전스 선
+  if(state.divs) state.divs.forEach(d=>{
+    if(!divOn(d)||d.i1<off||d.i2>=off+N) return;
+    const bull=d.type==='bull', col=bull?'#16c784':'#ea3943';
+    const p1=bull?C[d.i1].l:C[d.i1].h, p2=bull?C[d.i2].l:C[d.i2].h, x1=xOf(d.i1), x2=xOf(d.i2);
+    g.strokeStyle=col; g.lineWidth=1.6; g.setLineDash(d.hidden?[4,3]:[]);
+    g.beginPath(); g.moveTo(x1,y(p1)); g.lineTo(x2,y(p2)); g.stroke();
+    if(showR){ g.beginPath(); g.moveTo(x1,ry(state.rs[d.i1])); g.lineTo(x2,ry(state.rs[d.i2])); g.stroke(); }
+    g.setLineDash([]); g.lineWidth=1; g.fillStyle=col; g.font='bold 10px sans-serif';
+    g.fillText(d.hidden?'H':'D',x2-3,bull?Math.min(PH-8,y(p2)+40):Math.max(12,y(p2)-36)); g.font='10px sans-serif';
   });
   // 열린 포지션 선
   const tag=(v,col,t,dash)=>{ if(v==null||v<lo||v>hi) return; const yy=y(v); g.strokeStyle=col; g.setLineDash(dash?[6,3]:[]); g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); g.setLineDash([]);
@@ -729,7 +822,7 @@ const sensTxt=()=>{ const t=SENS[$('sens').value]||SENS.normal; $('sensNote').te
 { const v=load('sens'); if(v) $('sens').value=v; sensTxt(); }
 $('sens').onchange=()=>{ store('sens',$('sens').value); sensTxt(); if(state.candles.length){ analyze(); render(); } };
 const RE=['tg_htf','tg_loc','tg_trx','tg_short'];
-['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert'].forEach(id=>{
+['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert','tg_rsip','tg_div_r','tg_div_h'].forEach(id=>{
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
