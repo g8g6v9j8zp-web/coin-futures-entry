@@ -122,7 +122,6 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 
     <div class="gt">〰️ 이평선 <span class="sub">(책 밖 · 표시만)</span></div>
     <div class="chips" id="maChips"></div>
-    <div class="chips"><label><input type="checkbox" id="tg_vwap" checked><span style="display:inline-block;width:14px;height:3px;background:#facc15;border-radius:2px"></span>VWAP (하루마다 9시 리셋 · 1일봉 이상은 안 그림)</label></div>
 
     <div class="gt">📐 RSI <span class="sub">(책 밖 · 표시만)</span></div>
     <div class="chips">
@@ -159,7 +158,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div class="note" id="barInfo"></div>
   <button id="allBtn" style="display:none;width:100%;margin-top:8px;font-size:13px">📥 과거 전부 불러오기 (오래 걸리고 폰이 느려질 수 있어요)</button>
   <button id="expBtn" style="width:100%;margin-top:8px;font-size:13px">📤 불러온 봉 CSV 파일로 저장 (Claude한테 보내기용)</button>
-  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간 · 색깔 선 = 이평선 7·20·50·100·200·400·800 · 굵은 노란 선 = VWAP · 맨 아래 보라선 = RSI · 다이버전스 선: 초록 = 상승, 빨강 = 하락, 실선 D = 일반, 점선 H = 히든</div>
+  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간 · 색깔 선 = 이평선 7·20·50·100·200·400·800 · 맨 아래 보라선 = RSI · 다이버전스 선: 초록 = 상승, 빨강 = 하락, 실선 D = 일반, 점선 H = 히든</div>
 </section>
 
 <section class="card">
@@ -502,14 +501,6 @@ const divOn=d=>on(d.hidden?'tg_div_h':'tg_div_r');
 const RSI_P=()=>on('tg_rsi11')?[11,25,75]:[14,30,70];
 // 이평선 7개 (차트분석갤 세팅: 7 초록 · 20 주황 · 50 파랑 · 100 빨강 · 200 분홍 · 400 초록 · 800 흰색)
 const MAS=[[7,'#22c55e'],[20,'#f97316'],[50,'#3b82f6'],[100,'#ef4444'],[200,'#ec4899'],[400,'#4ade80'],[800,'#f1f5f9']];
-function vwapSeries(c, tf){
-  if(['1d','1w','1M'].includes(tf)) return null;
-  const out=new Float64Array(c.length).fill(NaN); let day=-1, pv=0, vv=0;
-  for(let i=0;i<c.length;i++){ const k=c[i], d=Math.floor(k.t/864e5);
-    if(d!==day){ day=d; pv=0; vv=0; }
-    pv+=(k.h+k.l+k.c)/3*k.v; vv+=k.v; out[i]=vv>0?pv/vv:k.c; }
-  return out;
-}
 function sma(c,p){ const out=new Float64Array(c.length).fill(NaN); let s=0; for(let i=0;i<c.length;i++){ s+=c[i].c; if(i>=p) s-=c[i-p].c; if(i>=p-1) out[i]=s/p; } return out; }
 function divStatus(d, c){
   const last=c.length-1, bull=d.type==='bull', pv=bull?c[d.i2].l:c[d.i2].h;
@@ -542,7 +533,7 @@ function analyze(){
   o.htf=on('tg_htf')&&state.H?state.H.arr:null;
   state.R=vsa(c,o);
   state.tl=trendLines(c);
-  const cl=c.map(k=>k.c); state.rs=rsiSeries(cl,RSI_P()[0]); state.ma=MAS.map(([p])=>on('ma_'+p)?sma(c,p):null); state.vwap=on('tg_vwap')?vwapSeries(c,state.tf):null; state.divs=findDivergences(c,state.rs,ema(cl,50));
+  const cl=c.map(k=>k.c); state.rs=rsiSeries(cl,RSI_P()[0]); state.ma=MAS.map(([p])=>on('ma_'+p)?sma(c,p):null); state.divs=findDivergences(c,state.rs,ema(cl,50));
 }
 
 /* ---------- 알림 ---------- */
@@ -606,7 +597,7 @@ function render(){
     <div class="kv"><span class="k">이 봉 배경</span><b>${bgTxt(bg.s)}${bg.s?' · '+INFO[bg.id][0]:''}</b></div>
     <div class="kv"><span class="k">상위 봉 배경${H?' ('+H.name+')':''}</span><b>${H?bgTxt(H.now):'<span class="ne">없음</span>'}</b></div>
     <div class="kv"><span class="k">위치 (최근 50봉 범위)</span><b>${Math.round(pos*100)}% · ${pos>=0.6?'위쪽':pos<=0.4?'아래쪽':'가운데 (책: 가운데는 피하기)'}</b></div>
-    <div class="kv"><span class="k">추세선</span><b>${tlTxt}</b></div>${state.vwap?`<div class="kv"><span class="k">VWAP (오늘 평균 단가)</span><b>${fmt(state.vwap[c.length-1])} · ${p>=state.vwap[c.length-1]?'<span class="bu">위</span>':'<span class="be">아래</span>'} (${fpct((p/state.vwap[c.length-1]-1)*100)})</b></div>`:''}</div>`;
+    <div class="kv"><span class="k">추세선</span><b>${tlTxt}</b></div></div>`;
 
   // 마지막 봉 읽기
   const b=R.read;
@@ -725,10 +716,6 @@ function drawChart(){
     g.strokeStyle=MAS[mi][1]; g.lineWidth=1.1; g.beginPath(); let st=false;
     bk.forEach((k,i)=>{ const v=m[k.last]; if(!(v>0)) { st=false; return; } const x=i*cw+cw/2, yy=y(v); if(yy<-50||yy>PH+50){ st=false; return; } st?g.lineTo(x,yy):(g.moveTo(x,yy),st=true); });
     g.stroke(); g.lineWidth=1; });
-  if(state.vwap){ const m=state.vwap; g.strokeStyle='#facc15'; g.lineWidth=1.8; g.beginPath(); let st=false, pd=-1;
-    bk.forEach((k,i)=>{ const v=m[k.last], d=Math.floor(C[k.last].t/864e5); if(!(v>0)){ st=false; return; } const x=i*cw+cw/2, yy=y(v);
-      if(d!==pd){ st=false; pd=d; } st?g.lineTo(x,yy):(g.moveTo(x,yy),st=true); });
-    g.stroke(); g.lineWidth=1; }
   g.restore();
   // 상위 봉 배경 띠 (맨 위), 포지션 유지 띠 (가격 칸 아래)
   const Hh=state.H;
@@ -877,8 +864,8 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 const sensTxt=()=>{ const t=SENS[$('sens').value]||SENS.normal; $('sensNote').textContent=`거래량 많음 = 최근 20봉 평균의 ${t.hi}배↑ (그리고 직전 2봉보다 큼) · 아주 많음 = ${t.ul}배↑ · 좁은 봉 = 평균 크기의 ${t.nar}배↓ · 넓은 봉 = ${t.wid}배↑ · 거래량 적음 = 직전 2봉 둘 다보다 적음 (책 그대로)`; };
 { const v=load('sens'); if(v) $('sens').value=v; sensTxt(); }
 $('sens').onchange=()=>{ store('sens',$('sens').value); sensTxt(); if(state.candles.length){ analyze(); render(); } };
-const RE=['tg_htf','tg_loc','tg_trx','tg_short','tg_rsi11','tg_vwap'];
-['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert','tg_rsip','tg_div_r','tg_div_h','tg_rsi11','tg_wick','tg_vwap'].forEach(id=>{
+const RE=['tg_htf','tg_loc','tg_trx','tg_short','tg_rsi11'];
+['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert','tg_rsip','tg_div_r','tg_div_h','tg_rsi11','tg_wick'].forEach(id=>{
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
