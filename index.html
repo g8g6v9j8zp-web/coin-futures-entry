@@ -102,6 +102,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
       <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
     </div>
+    <div class="note" style="margin-top:12px;color:var(--txt)"><b>신호 고르기</b> · 끈 신호는 차트에도 안 나오고 진입·청산·배경에도 안 써요 (★ = 큰 신호)</div>
+    <div class="chips" id="sigChips"></div>
   </details>
 </section>
 
@@ -324,6 +326,7 @@ function vsa(c, o={}){
         }
       }
       for(const id of [...new Set(found)]){
+        if(o.off&&o.off[id]) continue;
         const [,side,major]=INFO[id], bull=side==='bull';
         let real;
         if(major) real=!o.loc||(bull?bot:top);
@@ -390,7 +393,7 @@ function htfBg(c, tf, o){
   const h=HTF[tf]; if(!h) return null;
   const B=h[0]*h[1], off=h[3]||0, agg=aggregate(c,B,off);
   if(agg.length<40) return null;
-  const H=vsa(agg,{sens:o.sens,loc:o.loc}), arr=new Int8Array(c.length);
+  const H=vsa(agg,{sens:o.sens,loc:o.loc,off:o.off}), arr=new Int8Array(c.length);
   let j=0;
   for(let i=0;i<c.length;i++){
     const b=Math.floor((c[i].t-off)/B)*B+off;
@@ -423,7 +426,7 @@ function trendLines(c, L=8){
 /*END*/
 
 function analyze(){
-  const c=state.candles, o={sens:$('sens').value, loc:on('tg_loc'), trx:on('tg_trx'), short:on('tg_short')};
+  const c=state.candles, o={sens:$('sens').value, loc:on('tg_loc'), trx:on('tg_trx'), short:on('tg_short'), off:sigOff()};
   state.H=htfBg(c, state.tf, o);
   o.htf=on('tg_htf')&&state.H?state.H.arr:null;
   state.R=vsa(c,o);
@@ -728,6 +731,13 @@ const RE=['tg_htf','tg_loc','tg_trx','tg_short'];
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
+function sigOff(){ const o={}; for(const id in INFO){ const el=$('sg_'+id); if(el&&!el.checked) o[id]=1; } return o; }
+{ const box=$('sigChips'), ord=['sv','so','test','ns','rtb','sc','eorm','ut','supply','nd','tt','ft','rts','wc'];
+  ord.forEach(id=>{ const I=INFO[id], lb=document.createElement('label'), v=load('sg_'+id);
+    lb.innerHTML=`<input type="checkbox" id="sg_${id}" ${v==='0'?'':'checked'}><span style="color:${I[1]==='bull'?'var(--long)':'var(--short)'}">${I[1]==='bull'?'▲':'▼'}</span>${I[0]}${I[2]?' ★':''}`;
+    box.appendChild(lb);
+    lb.querySelector('input').onchange=e=>{ store('sg_'+id,e.target.checked?'1':'0'); if(state.candles.length){ analyze(); render(); } };
+  }); }
 window.addEventListener('resize',drawChart);
 { const ls=load('sym'), lt=load('tf'), lb=load('nBars');
   if(ls) $('sym').value=ls.replace('USDT',''); if(lt) $('tf').value=lt;
