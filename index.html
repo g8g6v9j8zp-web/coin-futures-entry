@@ -164,7 +164,7 @@ let dirty=false, closedBar=false;
 const state = { raw:[], bucket:0, candles:[], R:null, H:null, tl:null, sym:'', tf:'', ex:'' };
 
 /* ---------- 유틸 ---------- */
-function dec(p){ p=Math.abs(p); return p>=1000?1:p>=100?2:p>=10?3:p>=1?4:p>=0.01?5:7; }
+function dec(p){ p=Math.abs(p); return p>=1000?0:p>=100?2:p>=10?3:p>=1?4:p>=0.01?5:7; }
 function fmt(p){ if(p==null||!isFinite(p)) return '-'; const d=dec(p); return p.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function fq(v){ if(!isFinite(v)) return '-'; const a=Math.abs(v); return a>=1e9?(v/1e9).toFixed(2)+'B':a>=1e6?(v/1e6).toFixed(2)+'M':a>=1e3?(v/1e3).toFixed(1)+'K':v.toFixed(0); }
 function fpct(v){ return (v>=0?'+':'')+v.toFixed(2)+'%'; }
