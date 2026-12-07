@@ -57,6 +57,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 #alertBar.w{background:#713f12;border-color:var(--acc)}
 #alertBar button{position:absolute;right:6px;top:6px;background:none;border:none;color:#fff;font-size:18px;padding:4px 8px}
 .loading{opacity:.5;pointer-events:none}
+.gt{font-size:13px;font-weight:700;margin:14px 0 2px;padding-top:10px;border-top:1px solid var(--line)}
+.gt .sub{font-weight:400}
 .dv{margin-top:10px;padding:10px;border-radius:10px;background:#0f131b;border-left:3px solid var(--sub);font-size:14px;line-height:1.6}
 .dv.bull{border-color:var(--long)}.dv.bear{border-color:var(--short)}
 </style>
@@ -87,29 +89,51 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 <section class="card">
   <details id="setBox">
     <summary>⚙️ 켜기/끄기 ▾</summary>
-    <div class="row" style="margin-top:10px;gap:8px">
-      <span class="sub">신호 기준</span>
-      <select id="sens" style="flex:1"><option value="loose">느슨하게 (신호 많음)</option><option value="normal" selected>보통</option><option value="strict">엄격하게 (확실한 것만)</option></select>
-    </div>
+    <div class="gt">📊 신호 기준</div>
+    <select id="sens" style="width:100%"><option value="loose">느슨하게 (신호 많음)</option><option value="normal" selected>보통</option><option value="strict">엄격하게 (확실한 것만)</option></select>
     <div class="note" id="sensNote"></div>
-    <div class="note" style="margin-top:10px;color:var(--txt)"><b>이평선</b> (단순 이동평균 · 책 밖 기능, 표시만)</div>
-    <div class="chips" id="maChips"></div>
+
+    <div class="gt">🟢 초록 ▲ 종류별 표시 <span class="sub">(보이기만 바뀜 · L 계산은 그대로)</span></div>
+    <div class="chips" id="bullChips"></div>
+    <div class="gt">🔴 빨간 ▼ 종류별 표시 <span class="sub">(보이기만 바뀜 · ✕ 계산은 그대로)</span></div>
+    <div class="chips" id="bearChips"></div>
+
+    <div class="gt">🎯 진입 · 청산</div>
     <div class="chips">
-      <label><input type="checkbox" id="tg_sig" checked>신호 ▲▼</label>
-      <label><input type="checkbox" id="tg_entry" checked>진입 L/S</label>
-      <label><input type="checkbox" id="tg_exit" checked>청산 ✕</label>
-      <label><input type="checkbox" id="tg_short">숏 진입 S (BTC 검증에서 손실이라 기본 꺼짐)</label>
-      <label><input type="checkbox" id="tg_htf" checked>🧭 상위 봉 배경이 반대면 진입 안 함</label>
-      <label><input type="checkbox" id="tg_loc" checked>📍 위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)</label>
-      <label><input type="checkbox" id="tg_trx">간단 추세 규칙으로 청산 (켜면 아주 빨리 나옴)</label>
+      <label><input type="checkbox" id="tg_entry" checked>진입 L/S 표시</label>
+      <label><input type="checkbox" id="tg_exit" checked>청산 ✕ 표시</label>
+      <label><input type="checkbox" id="tg_short">숏 진입 S (BTC 검증 손실 · 기본 꺼짐)</label>
+      <label><input type="checkbox" id="tg_trx">간단 추세 규칙으로 청산 (아주 빨리 나옴)</label>
+    </div>
+
+    <div class="gt">🧭 진입 거르기</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_htf" checked>상위 봉 배경이 반대면 진입 안 함</label>
+      <label><input type="checkbox" id="tg_loc" checked>위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)</label>
+    </div>
+
+    <div class="gt">📈 차트 표시</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_sig" checked>▲▼ 전체</label>
       <label><input type="checkbox" id="tg_tl" checked>추세선</label>
       <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
-      <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
-      <label><input type="checkbox" id="tg_rsi11" checked>RSI 11 · 25/75 (끄면 14 · 30/70)</label>
       <label><input type="checkbox" id="tg_wick" checked>꼬리 흐릿하게</label>
+    </div>
+
+    <div class="gt">〰️ 이평선 <span class="sub">(책 밖 · 표시만)</span></div>
+    <div class="chips" id="maChips"></div>
+
+    <div class="gt">📐 RSI <span class="sub">(책 밖 · 표시만)</span></div>
+    <div class="chips">
       <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
-      <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
-      <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
+      <label><input type="checkbox" id="tg_rsi11" checked>RSI 11 · 25/75 (끄면 14 · 30/70)</label>
+      <label><input type="checkbox" id="tg_div_r" checked>일반 다이버전스 (D)</label>
+      <label><input type="checkbox" id="tg_div_h" checked>히든 다이버전스 (H)</label>
+    </div>
+
+    <div class="gt">🔔 알림</div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_alert" checked>L·S·✕·다이버전스 알림</label>
     </div>
   </details>
 </section>
@@ -599,7 +623,7 @@ function render(){
   }
 
   // 최근 신호
-  const rs=R.sigs.slice(-12).reverse();
+  const sh=sigShown(), rs=R.sigs.filter(s=>sh[s.id]).slice(-12).reverse();
   $('sigList').innerHTML=rs.length?rs.map(s=>{ const I=INFO[s.id];
     return `<div class="it"><span class="sub">${tstr(c[s.i].t)}</span> <span class="${!s.real?'ne':s.side==='bull'?'bu':'be'}">${s.side==='bull'?'▲':'▼'} ${I[0]}</span>${s.major?' ★':''}${s.real?'':' <span class="sub">(배경/위치 안 맞음)</span>'}<br><span class="sub">${I[3]}</span></div>`; }).join(''):'<div class="sub">아직 신호가 없어요.</div>';
 
@@ -701,8 +725,9 @@ function drawChart(){
   });
   // 신호
   const many=cw<3;
+  const shown=sigShown();
   if(on('tg_sig')) R.sigs.forEach(s=>{
-    if(!inV(s.i)) return; if(many&&!(s.major&&s.real)) return;
+    if(!inV(s.i)||!shown[s.id]) return; if(many&&!(s.major&&s.real)) return;
     const k=C[s.i], x=xOf(s.i), bull=s.side==='bull';
     const col=!s.real?'#4b5563':bull?'#22c55e':'#ef4444', sz=s.major?5.5:3.5, yy=bull?y(k.l)+4:y(k.h)-4;
     g.fillStyle=col; g.beginPath();
@@ -859,6 +884,14 @@ $('expBtn').onclick=()=>{
     box.appendChild(lb);
     lb.querySelector('input').onchange=e=>{ store('b_ma_'+p,e.target.checked?'1':'0'); if(state.candles.length){ analyze(); render(); } };
   }); }
+function sigShown(){ const o={}; for(const id in INFO){ const el=$('sh_'+id); o[id]=!el||el.checked; } return o; }
+[['bullChips',['sv','so','test','ns','rtb','sc']],['bearChips',['eorm','ut','supply','nd','tt','ft','rts','wc']]].forEach(([bx,ids])=>{
+  ids.forEach(id=>{ const I=INFO[id], lb=document.createElement('label'), v=load('b_sh_'+id);
+    lb.innerHTML=`<input type="checkbox" id="sh_${id}" ${v==='0'?'':'checked'}>${I[0]}${I[0].includes(SHORT[id])?'':' ('+SHORT[id]+')'}${I[2]?' ★':''}`;
+    $(bx).appendChild(lb);
+    lb.querySelector('input').onchange=e=>{ store('b_sh_'+id,e.target.checked?'1':'0'); render(); };
+  });
+});
 window.addEventListener('resize',drawChart);
 { const ls=load('sym'), lt=load('tf'), lb=load('nBars');
   if(ls) $('sym').value=ls.replace('USDT',''); if(lt) $('tf').value=lt;
