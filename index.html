@@ -94,6 +94,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_sig" checked>신호 ▲▼</label>
       <label><input type="checkbox" id="tg_entry" checked>진입 L/S</label>
       <label><input type="checkbox" id="tg_exit" checked>청산 ✕</label>
+      <label><input type="checkbox" id="tg_short">숏 진입 S (BTC 검증에서 손실이라 기본 꺼짐)</label>
       <label><input type="checkbox" id="tg_htf" checked>🧭 상위 봉 배경이 반대면 진입 안 함</label>
       <label><input type="checkbox" id="tg_loc" checked>📍 위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)</label>
       <label><input type="checkbox" id="tg_trx">간단 추세 규칙으로 청산 (켜면 아주 빨리 나옴)</label>
@@ -363,6 +364,7 @@ function vsa(c, o={}){
       const tL=here.find(s=>s.real&&TRIG_L[s.id]), tS=here.find(s=>s.real&&TRIG_S[s.id]);
       if(tL && (bgS>0&&bgIdx!==usedBg || tL.id==='rtb')) { side=1; trig=tL; }
       else if(tS && (bgS<0&&bgIdx!==usedBg || tS.id==='rts')) { side=-1; trig=tS; }
+      if(side<0 && !o.short) side=0;
       if(side && o.htf && o.htf[i]===-side) side=0;
       if(side && o.loc && (side>0?pos>0.8:pos<0.2)) side=0;
       if(side){
@@ -421,7 +423,7 @@ function trendLines(c, L=8){
 /*END*/
 
 function analyze(){
-  const c=state.candles, o={sens:$('sens').value, loc:on('tg_loc'), trx:on('tg_trx')};
+  const c=state.candles, o={sens:$('sens').value, loc:on('tg_loc'), trx:on('tg_trx'), short:on('tg_short')};
   state.H=htfBg(c, state.tf, o);
   o.htf=on('tg_htf')&&state.H?state.H.arr:null;
   state.R=vsa(c,o);
@@ -466,6 +468,8 @@ function render(){
       <div class="kv"><span class="k">참고 목표 (최근 50봉 ${L?'고점':'저점'})</span><b style="color:var(--long)">${P.tgt?fmt(P.tgt)+' ('+fpct((P.tgt/P.entry-1)*100)+')':'-'}</b></div>
       <div class="kv"><span class="k">지금 손익 (레버리지 1배)</span><b style="color:${pl>=0?'var(--long)':'var(--short)'}">${fpct(pl)}</b></div>
       <div class="note">청산 기준: ${L?'큰 약세 신호(천장·업스러스트·공급) / 좁은 양봉에 거래량 급증':'큰 강세 신호(스토핑·셰이크아웃) / 좁은 음봉에 거래량 급증'}${on('tg_trx')?` / 간단 추세 규칙 (${L?'음봉':'양봉'}은 거래량 적을 때 1개까지)`:''} / 손절</div></div>`;
+  } else if(bg.s<0 && !on('tg_short')){
+    h=`<div class="box"><div class="big">😴 관망 (약세 배경)</div><div class="note">큰손이 파는 흔적(${INFO[bg.id][0]})이 있어요. 롱은 들어가지 마세요. 숏 신호는 꺼져 있어요 (⚙️에서 켤 수 있음).</div></div>`;
   } else if(bg.s){
     const L=bg.s>0, H=state.H, htfBad=on('tg_htf')&&H&&H.now===-bg.s;
     h=`<div class="box w"><div class="big">${L?'⏳ 롱 기다리는 중':'⏳ 숏 기다리는 중'}</div>
@@ -719,8 +723,8 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 const sensTxt=()=>{ const t=SENS[$('sens').value]||SENS.normal; $('sensNote').textContent=`거래량 많음 = 최근 20봉 평균의 ${t.hi}배↑ (그리고 직전 2봉보다 큼) · 아주 많음 = ${t.ul}배↑ · 좁은 봉 = 평균 크기의 ${t.nar}배↓ · 넓은 봉 = ${t.wid}배↑ · 거래량 적음 = 직전 2봉 둘 다보다 적음 (책 그대로)`; };
 { const v=load('sens'); if(v) $('sens').value=v; sensTxt(); }
 $('sens').onchange=()=>{ store('sens',$('sens').value); sensTxt(); if(state.candles.length){ analyze(); render(); } };
-const RE=['tg_htf','tg_loc','tg_trx'];
-['tg_sig','tg_entry','tg_exit','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert'].forEach(id=>{
+const RE=['tg_htf','tg_loc','tg_trx','tg_short'];
+['tg_sig','tg_entry','tg_exit','tg_short','tg_htf','tg_loc','tg_trx','tg_tl','tg_zone','tg_alert'].forEach(id=>{
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
