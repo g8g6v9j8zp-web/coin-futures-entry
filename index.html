@@ -138,17 +138,6 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   <div id="divBox"></div>
 </section>
 
-<section class="card" id="btCard">
-  <div class="row" style="justify-content:space-between"><b style="font-size:16px">🧪 백테스트</b><span class="sub">불러온 봉 전체 · 자동 계산</span></div>
-  <div class="note" style="margin-top:4px">규칙: 🟢 L / 🔴 S가 뜬 봉 종가에 진입 → 롱은 <b>▼ 빨간 삼각형</b>, 숏은 <b>▲ 초록 삼각형</b>이 나온 봉 종가에 청산 · 포지션은 1개씩 · 수수료 왕복 0.1%</div>
-  <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap;font-size:13px">
-    <select id="btExit" style="padding:6px;flex:1"><option value="all">청산: 반대 삼각형 전부</option><option value="major">청산: 굵은 반대 삼각형만</option></select>
-    <select id="btLev" style="padding:6px"><option value="1">1배</option><option value="3">3배</option><option value="5">5배</option><option value="10">10배</option></select>
-  </div>
-  <label class="sub" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="btStop" style="width:auto">손절도 같이 적용 (L/S 신호의 손절 가격에 닿으면 청산)</label>
-  <div id="btOut"></div>
-</section>
-
 <section class="card" id="paperCard">
   <div class="row" style="justify-content:space-between"><b style="font-size:16px">🧪 모의 매매</b><span class="sub">실제 돈 X · 연습용</span></div>
   <div class="row" style="margin-top:10px">
@@ -189,7 +178,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">▲ 강세 / ▼ 약세 (굵은 것 = 큰 신호, 회색 = 배경이 반대라 약함) · 초록 점선 = 재시험 대기선 · L/S = 진입 신호 · 노랑/회색 점선 = 백테스트 매매 (진입 → 청산 ●, 초록 ● 이익 / 빨강 ● 손실) · 가격 칸 아래 띠 = 간단 추세 규칙 (파랑 상승 / 빨강 하락) · 아래 막대 = 거래량 · 맨 아래 = RSI(14) · 다이버전스 선: 초록 = 상승(롱 쪽), 빨강 = 하락(숏 쪽), 실선 D = 일반, 점선 H = 히든</div>
+  <div class="note">▲ 강세 / ▼ 약세 (굵은 것 = 큰 신호, 회색 = 배경이 반대라 약함) · 초록 점선 = 재시험 대기선 · L/S = 진입 신호 · 가격 칸 아래 띠 = 간단 추세 규칙 (파랑 상승 / 빨강 하락) · 아래 막대 = 거래량 · 맨 아래 = RSI(14) · 다이버전스 선: 초록 = 상승(롱 쪽), 빨강 = 하락(숏 쪽), 실선 D = 일반, 점선 H = 히든</div>
 </section>
 
 <footer>
@@ -619,66 +608,6 @@ function renderDiv(){
   }
 }
 
-/* ---------- 백테스트: L/S 진입 → 반대 삼각형 청산 ----------
-   VSA 신호는 그 봉까지의 데이터로만 판정되므로(미래 정보 없음) 불러온 봉 전체로 바로 계산 */
-function backtest(){
-  const V=state.vsa, c=state.candles; if(!V||!V.entries) return null;
-  const last=c.length-2, mode=$('btExit').value, useStop=$('btStop').checked, fee=0.001;
-  const bear=new Array(c.length).fill(null), bull=new Array(c.length).fill(null);
-  V.sigs.forEach(s=>{ if(!s.real) return; if(mode==='major' && !s.major) return; (s.side==='bull'?bull:bear)[s.i]=s; });
-  const E=V.entries.slice().sort((a,b)=>a.i-b.i), T=[]; let k=0, free=0;
-  while(k<E.length){
-    const e=E[k++]; if(e.i<free) continue;
-    const L=e.side==='long', entry=c[e.i].c; let xi=null, px=null, why=null;
-    for(let j=e.i+1;j<=last;j++){
-      const b=c[j];
-      if(useStop && (L? b.l<=e.stop : b.h>=e.stop)){ xi=j; px=L?Math.min(b.o,e.stop):Math.max(b.o,e.stop); why='손절'; break; }
-      const s=L?bear[j]:bull[j];
-      if(s){ xi=j; px=b.c; why=VSA_INFO[s.id][0]; break; }
-    }
-    const open=xi==null; if(open){ xi=c.length-1; px=c[xi].c; why='진행 중'; }
-    const pct=((L?1:-1)*(px/entry-1)-fee)*100;
-    T.push({side:e.side, ei:e.i, xi, entry, exit:px, why, pct, open, et:c[e.i].t, xt:c[xi].t, trig:e.trig, prep:e.prep});
-    free=xi;   // 청산한 봉부터 다음 진입 가능 (같은 봉에서 반대 신호면 바로 뒤집기)
-  }
-  return T;
-}
-function renderBT(){
-  const out=$('btOut'), T=backtest(); state.bt=T;
-  if(!T){ out.innerHTML=''; return; }
-  if(!T.length){ out.innerHTML='<div class="note">불러온 봉 안에 L/S 진입 신호가 없었어요. 과거 데이터가 더 불러와지면 다시 계산돼요.</div>'; return; }
-  const lev=+$('btLev').value||1, D=T.filter(x=>!x.open), w=D.filter(x=>x.pct>0), sum=D.reduce((s,x)=>s+x.pct,0)*lev;
-  const gp=w.reduce((s,x)=>s+x.pct,0), gl=-D.filter(x=>x.pct<=0).reduce((s,x)=>s+x.pct,0);
-  let eq=0,pk=0,dd=0; const curve=[0]; D.forEach(x=>{ eq+=x.pct*lev; pk=Math.max(pk,eq); dd=Math.max(dd,pk-eq); curve.push(eq); });
-  const sd=s=>{ const a=D.filter(x=>x.side===s), ww=a.filter(x=>x.pct>0).length; return a.length?`${a.length}건 · 승률 ${Math.round(ww/a.length*100)}% · ${(a.reduce((t,x)=>t+x.pct,0)*lev).toFixed(1)}%`:'없음'; };
-  const hold=D.length?D.reduce((s,x)=>s+(x.xi-x.ei),0)/D.length:0;
-  const intraday=!['1d','1w','1M'].includes(state.tf);
-  const dt=t=>{ const d=new Date(t); return `${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()}${intraday?` ${d.getHours()}시`:''}`; };
-  const live=T.filter(x=>x.open), lp=live.length?live[0]:null;
-  out.innerHTML=`
-    <div class="bts">
-      <div class="stat"><div class="sub">거래</div><div class="v">${D.length}건</div></div>
-      <div class="stat"><div class="sub">승률</div><div class="v">${D.length?Math.round(w.length/D.length*100):0}%</div></div>
-      <div class="stat"><div class="sub">합계 (${lev}배)</div><div class="v" style="color:${sum>=0?'var(--long)':'var(--short)'}">${sum>=0?'+':''}${sum.toFixed(1)}%</div></div>
-      <div class="stat"><div class="sub">평균</div><div class="v">${D.length?((sum/D.length)).toFixed(2):0}%</div></div>
-      <div class="stat"><div class="sub">손익비(PF)</div><div class="v">${gl?(gp/gl).toFixed(2):'∞'}</div></div>
-      <div class="stat"><div class="sub">최대 낙폭</div><div class="v" style="color:var(--short)">-${dd.toFixed(1)}%</div></div>
-    </div>
-    <div class="note">🟢 롱 ${sd('long')}<br>🔴 숏 ${sd('short')}<br>평균 보유 ${hold.toFixed(0)}봉 · 합계는 매번 같은 금액을 걸었을 때 기준${D.length<30?' · ⚠️ 거래가 적어서 우연일 수 있어요':''}</div>
-    ${lp?`<div class="note">⏳ 지금 진행 중: ${lp.side==='long'?'🟢 롱':'🔴 숏'} ${fmt(lp.entry)} → ${fmt(lp.exit)} (<b style="color:${lp.pct>=0?'var(--long)':'var(--short)'}">${lp.pct>=0?'+':''}${(lp.pct*lev).toFixed(2)}%</b>) · ${lp.side==='long'?'▼ 빨간':'▲ 초록'} 삼각형 나오면 청산</div>`:''}
-    <canvas id="btEq"></canvas>
-    <details class="tl"><summary class="sub">거래 목록 (최근 ${Math.min(20,T.length)}건)</summary>
-      ${T.slice(-20).reverse().map(x=>`<div class="r"><span>${x.side==='long'?'🟢 롱':'🔴 숏'} ${dt(x.et)} · ${fmt(x.entry)} → ${fmt(x.exit)}<br><span class="sub">청산: ${x.why} · ${x.xi-x.ei}봉</span></span><b style="color:${x.pct>=0?'var(--long)':'var(--short)'};white-space:nowrap">${x.pct>=0?'+':''}${(x.pct*lev).toFixed(2)}%</b></div>`).join('')}
-    </details>`;
-  const cv=$('btEq'); if(!cv||!cv.getContext||curve.length<2) return;
-  const dpr=window.devicePixelRatio||1, W=cv.clientWidth, H=cv.clientHeight; cv.width=W*dpr; cv.height=H*dpr;
-  const g=cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
-  const mn=Math.min(0,...curve), mx=Math.max(0,...curve), yy=v=>H-8-(v-mn)/((mx-mn)||1)*(H-16), xx=i=>4+i/(curve.length-1)*(W-8);
-  g.strokeStyle='#334155'; g.setLineDash([3,3]); g.beginPath(); g.moveTo(0,yy(0)); g.lineTo(W,yy(0)); g.stroke(); g.setLineDash([]);
-  g.strokeStyle=curve.at(-1)>=0?'#16c784':'#ea3943'; g.lineWidth=2; g.beginPath(); curve.forEach((v,i)=>i?g.lineTo(xx(i),yy(v)):g.moveTo(xx(i),yy(v))); g.stroke();
-  g.fillStyle='#8a93a6'; g.font='10px sans-serif'; g.fillText('누적 수익 %',6,12);
-}
-
 /* ---------- 화면 ---------- */
 const vsaSeen=new Set();
 function renderVSA(){
@@ -738,7 +667,7 @@ function render(){
   const p=c.at(-1).c, prev=c.at(-2).c;
   $('symLbl').textContent=`${state.sym} · ${$('tf').selectedOptions[0].text}봉`;
   $('price').innerHTML=`${fmt(p)} <span class="sub" style="color:${p>=prev?'var(--long)':'var(--short)'}">${fpct(pct(p,prev))}</span>`;
-  renderVSA(); renderDiv(); renderBT();
+  renderVSA(); renderDiv();
   paperCheck(); renderPaper();
   drawChart();
 }
@@ -858,14 +787,6 @@ function drawChart(){
     }
   }
 
-  // 백테스트 매매 (진입 → 청산)
-  if(state.bt) state.bt.forEach(x=>{
-    if(x.xi<off || x.ei>=off+N) return;
-    const x1=xOf(x.ei), x2=xOf(x.xi), win=x.pct>0;
-    g.strokeStyle=x.open?'#f0b90b':win?'rgba(74,222,128,.9)':'rgba(148,163,184,.8)'; g.lineWidth=1.4; g.setLineDash([4,3]);
-    g.beginPath(); g.moveTo(x1,y(x.entry)); g.lineTo(x2,y(x.exit)); g.stroke(); g.setLineDash([]); g.lineWidth=1;
-    if(!x.open){ g.fillStyle=win?'#22c55e':'#ef4444'; g.beginPath(); g.arc(x2,y(x.exit),4,0,Math.PI*2); g.fill(); }
-  });
   // VSA 진입 신호 표시
   if(state.vsa && state.vsa.entries && on('tg_vsaentry')){
     const n1=state.candles.length-1;
@@ -985,8 +906,6 @@ $('go').onclick=run;
 $('sym').addEventListener('keydown',e=>{ if(e.key==='Enter') run(); });
 $('tf').onchange=run;
 $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nBars',$('nBars').value); drawChart(); };
-['btExit','btLev','btStop'].forEach(id=>{ const v=load('bt_'+id); if(v!==null){ if(id==='btStop') $(id).checked=v==='1'; else $(id).value=v; }
-  $(id).onchange=()=>{ store('bt_'+id, id==='btStop'?($(id).checked?'1':'0'):$(id).value); render(); }; });
 $('pLongBtn').onclick=()=>paperOpen('long');
 $('pShortBtn').onclick=()=>paperOpen('short');
 ['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
