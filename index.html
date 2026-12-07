@@ -122,6 +122,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
+  <button id="allBtn" style="display:none;width:100%;margin-top:8px;font-size:13px">📥 과거 전부 불러오기 (오래 걸리고 폰이 느려질 수 있어요)</button>
+  <button id="expBtn" style="width:100%;margin-top:8px;font-size:13px">📤 불러온 봉 CSV 파일로 저장 (Claude한테 보내기용)</button>
   <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간</div>
 </section>
 
@@ -161,7 +163,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 const $ = id => document.getElementById(id);
 const on = id => $(id).checked;
 let dirty=false, closedBar=false;
-const state = { raw:[], bucket:0, candles:[], R:null, H:null, tl:null, sym:'', tf:'', ex:'' };
+const state = { maxRaw:200000, raw:[], bucket:0, candles:[], R:null, H:null, tl:null, sym:'', tf:'', ex:'' };
 
 /* ---------- 유틸 ---------- */
 function dec(p){ p=Math.abs(p); return p>=1000?0:p>=100?2:p>=10?3:p>=1?4:p>=0.01?5:7; }
@@ -216,7 +218,8 @@ async function getCandles(sym, tf){
 }
 async function loadHistory(id, ex, sym, tf){
   const [bi, by]=TF[tf]; let fails=0;
-  while(id===loadId && state.raw.length<MAX_RAW){
+  let pg=0;
+  while(id===loadId && state.raw.length<state.maxRaw){
     state.loadingHist=true; updateBarInfo();
     let older=null;
     try{ older = ex==='binance' ? await binPage(sym, bi, state.raw[0].t-1) : await bybPage(sym, by, state.raw[0].t-1); fails=0; }
@@ -226,7 +229,7 @@ async function loadHistory(id, ex, sym, tf){
     if(!older.length){ state.histDone=true; break; }
     state.raw=older.concat(state.raw);
     state.candles=aggregate(state.raw, state.bucket);
-    dirty=true; closedBar=true; state.quiet=true;
+    if(++pg%20===0 || state.raw.length<MAX_RAW){ dirty=true; closedBar=true; state.quiet=true; } else updateBarInfo();
     await new Promise(r=>setTimeout(r,150));
   }
   if(id!==loadId) return;
@@ -236,8 +239,9 @@ function updateBarInfo(){
   let t=`불러온 봉 ${state.candles.length.toLocaleString()}개`;
   if(state.loadingHist) t+=' · 과거 데이터 불러오는 중…';
   else if(state.histDone) t+=' · 상장 이후 전체';
-  else if(state.raw.length>=MAX_RAW) t+=' · 최대치 도달';
+  else if(state.raw.length>=state.maxRaw) t+=' · 여기까지 불러옴';
   $('barInfo').textContent=t;
+  $('allBtn').style.display=(!state.histDone&&!state.loadingHist&&state.raw.length>=state.maxRaw)?'block':'none';
 }
 
 /* ==================== VSA 엔진 (Tom Williams 책 규칙만) ==================== */
@@ -282,7 +286,7 @@ function vsa(c, o={}){
   const hiMax=(a,b)=>{ let m=-Infinity; for(let j=a;j<b;j++) if(c[j].h>m) m=c[j].h; return m; };
   const loMin=(a,b)=>{ let m=Infinity; for(let j=a;j<b;j++) if(c[j].l<m) m=c[j].l; return m; };
   let bgS=0, bgIdx=-1, bgLv=0, bgId='', usedBg=-1, prevTest=-1, P=null;
-  const zones=R.zones;
+  const zones=R.zones; let act=[];
   for(let i=21;i<=end;i++){
     const k=c[i], p=c[i-1];
     const aS=(ps[i]-ps[i-20])/20, aV=(pv[i]-pv[i-20])/20;
@@ -312,7 +316,8 @@ function vsa(c, o={}){
       if(b.dn&&b.nar&&b.vLow&&!isTest) found.push('ns');
       if(b.up&&b.wid&&b.cp>0.67&&!b.vLow&&bgPrev>0&&i-bgIdx<=10) found.push('sc');
       // 큰 거래량 구간 다시 찍기 (책: 거래량 적게 다시 오면 그 자리 물량은 소화됨)
-      for(const z of zones){
+      if(act.length) act=act.filter(z=>z.j==null);
+      for(const z of act){
         if(z.j!=null) continue;
         if(i-z.i>ZN_LEN){ z.j=i; z.st='old'; continue; }
         if(z.side>0){
@@ -334,7 +339,7 @@ function vsa(c, o={}){
         R.sigs.push({i,id,side,major,real});
         if(major&&real){
           bgS=bull?1:-1; bgIdx=i; bgLv=bull?k.l:k.h; bgId=id;
-          zones.push({i,side:bull?1:-1,lo:bull?k.l:(k.l+k.h)/2,hi:bull?(k.l+k.h)/2:k.h,v:k.v,j:null});
+          const zz={i,side:bull?1:-1,lo:bull?k.l:(k.l+k.h)/2,hi:bull?(k.l+k.h)/2:k.h,v:k.v,j:null}; zones.push(zz); act.push(zz);
         }
         if(real&&(id==='wc'||id==='sc')) bgIdx=i;   // 확인 봉은 배경을 연장
       }
@@ -659,7 +664,7 @@ async function run(){
     state.bucket=TF[tf][2]?2700000:0;
     state.raw=raw; state.candles=aggregate(raw,state.bucket);
     if(state.candles.length<60) throw new Error('캔들 데이터가 부족해요.');
-    state.sym=sym; state.tf=tf; state.ex=ex; state.histDone=raw.length<1000; state.loadingHist=false;
+    state.maxRaw=MAX_RAW; state.sym=sym; state.tf=tf; state.ex=ex; state.histDone=raw.length<1000; state.loadingHist=false;
     analyze(); lastAlert=state.sym+state.tf+(state.candles.length-2);
     $('src').textContent=src; store('sym',sym); store('tf',tf);
     render(); updateBarInfo();
@@ -728,6 +733,15 @@ const RE=['tg_htf','tg_loc','tg_trx','tg_short'];
   const v=load('b_'+id); if(v!==null) $(id).checked=v==='1';
   $(id).onchange=()=>{ store('b_'+id,on(id)?'1':'0'); if(RE.includes(id)&&state.candles.length) analyze(); render(); };
 });
+$('allBtn').onclick=()=>{ if(!state.raw.length) return; state.maxRaw=Infinity; $('allBtn').style.display='none'; loadHistory(loadId, state.ex, state.sym, state.tf); };
+$('expBtn').onclick=()=>{
+  const c=state.candles; if(!c.length) return;
+  const rows=['t,o,h,l,c,v,q']; for(const k of c) rows.push(`${k.t},${k.o},${k.h},${k.l},${k.c},${k.v},${k.q}`);
+  const blob=new Blob([rows.join('\n')],{type:'text/csv'}), url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url; a.download=`${state.sym}_${state.tf}_${c.length}.csv`; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); },3000);
+  showAlert(`📤 <b>${state.sym} ${state.tf}봉 ${c.length.toLocaleString()}개</b> 저장했어요.<br>이 파일을 Claude 채팅에 첨부해 주세요.`);
+};
 window.addEventListener('resize',drawChart);
 { const ls=load('sym'), lt=load('tf'), lb=load('nBars');
   if(ls) $('sym').value=ls.replace('USDT',''); if(lt) $('tf').value=lt;
