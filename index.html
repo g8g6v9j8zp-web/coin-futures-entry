@@ -161,6 +161,8 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_vsa" checked>VSA 신호 ▲▼</label>
       <label><input type="checkbox" id="tg_vsaentry" checked>진입 신호 🟢🔴</label>
       <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
+      <label><input type="checkbox" id="tg_loc" checked>📍 위치 필터 (책: 어디서 나왔나)</label>
+      <label><input type="checkbox" id="tg_htfbg" checked>🧭 상위 봉 배경 맞을 때만 L/S</label>
       <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
       <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
       <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
@@ -303,7 +305,7 @@ const VSA_INFO={
   ns:['노 서플라이','bull',0,'좁은 음봉 + 직전 2봉보다 적은 거래량 → 매도 압력 없음'],
 };;
 const VSA_SHORT={eorm:'천장',toprev:'반전',ut:'UT',supply:'공급',failtest:'실패T',nd:'ND',toptail:'윗꼬리',so:'셰이크',sv:'스토핑',botrev:'반전',retest:'재시험',test:'T',ns:'NS'};;
-function analyzeVSA(c, e50){
+function analyzeVSA(c, e50, opts={}){
   const n=c.length, last=n-2, out={sigs:[],lines:[],tr:new Int8Array(n),trMode:0,trStart:0};
   if(n<60) return out;
   const atrS=atrSeries(c), sp=c.map(k=>k.h-k.l), v=c.map(k=>k.v||0);
@@ -311,7 +313,31 @@ function analyzeVSA(c, e50){
   let s1=0,s2=0; for(let i=0;i<20;i++){ s1+=sp[i]; s2+=v[i]; }
   for(let i=20;i<n;i++){ spA[i]=s1/20; vA[i]=s2/20; s1+=sp[i]-sp[i-20]; s2+=v[i]-v[i-20]; }
   let lastMajor=null; const sigAt={};
+  /* 📍 위치 (책: 같은 신호도 '어디서' 나왔는지가 중요)
+     약세 신호: 옛 고점 근처 · 위쪽 추세선 근처 · 최근 박스권 위쪽 1/4 · 예전 고거래량 봉 가격대 · 신고가
+     강세 신호: 옛 저점 근처 · 아래쪽 추세선 근처 · 박스권 아래쪽 1/4 · 예전 고거래량 봉 가격대 · 신저가
+     → 아무 데도 해당 안 되면(박스권 한가운데 등) '위치 나쁨' = 약한 신호(회색)
+     옛 고점·저점은 좌우 5봉 기준 스윙, 오른쪽 5봉이 지나 확정된 것만 사용 (미래 정보 없음) */
+  const PV=5, isPH=new Uint8Array(n), isPL=new Uint8Array(n);
+  for(let p=PV;p<n-PV;p++){ let a=true,b=true; for(let j=p-PV;j<=p+PV;j++){ if(j===p) continue; if(c[j].h>=c[p].h) a=false; if(c[j].l<=c[p].l) b=false; } if(a) isPH[p]=1; if(b) isPL[p]=1; }
+  const pHs=[], pLs=[], hvs=[];
+  const locOf=(i,side,A)=>{
+    const k=c[i], bull=side==='bull', px=bull?k.l:k.h, tol=0.35*A;
+    // 옛 고점·저점
+    const P=bull?pLs:pHs;
+    for(let m=P.length-1;m>=Math.max(0,P.length-6) && i-P[m]<=150;m--){ const q=bull?c[P[m]].l:c[P[m]].h; if(Math.abs(px-q)<=tol) return bull?'옛 저점 근처':'옛 고점 근처'; }
+    // 추세선 (마지막 두 스윙)
+    if(P.length>=2){ const a=P[P.length-2], b=P[P.length-1]; if(i-a<=200){ const pa=bull?c[a].l:c[a].h, pb=bull?c[b].l:c[b].h, v=pb+(pb-pa)*(i-b)/(b-a); if(Math.abs(px-v)<=tol) return bull?'아래 추세선 근처':'위 추세선 근처'; } }
+    // 예전 고거래량 봉 가격대
+    for(let m=hvs.length-1;m>=Math.max(0,hvs.length-5) && i-hvs[m]<=100;m--){ const b=c[hvs[m]]; if(hvs[m]<i-2 && px>=b.l-0.2*A && px<=b.h+0.2*A) return '예전 큰 거래량 가격대'; }
+    // 최근 50봉 박스권 끝
+    let hi=-Infinity, lo=Infinity; for(let j=Math.max(0,i-50);j<i;j++){ if(c[j].h>hi)hi=c[j].h; if(c[j].l<lo)lo=c[j].l; }
+    const rg=hi-lo; if(rg>0){ if(bull? k.l<=lo+0.25*rg : k.h>=hi-0.25*rg) return bull?(k.l<lo?'신저가':'박스권 아래쪽'):(k.h>hi?'신고가':'박스권 위쪽'); }
+    return null;
+  };
   for(let i=22;i<=last;i++){
+    if(i-PV>=0){ if(isPH[i-PV]) pHs.push(i-PV); if(isPL[i-PV]) pLs.push(i-PV); }
+    if(v[i-1]>=2.5*(vA[i-1]||Infinity)) hvs.push(i-1);
     const k=c[i], p=c[i-1], s=sp[i], A=atrS[i]||s||1, sa=spA[i]||s||1, va=vA[i]||v[i]||1;
     const up=k.c>p.c, dn=k.c<p.c, cp=s>0?(k.c-k.l)/s:0.5;
     const narrow=s<0.7*sa, wide=s>1.3*sa, lowV=v[i]<v[i-1]&&v[i]<v[i-2], hiV=v[i]>=1.5*va, ultra=v[i]>=2.2*va;
@@ -340,7 +366,9 @@ function analyzeVSA(c, e50){
     let real=true;
     if(id==='nd'||id==='ut'||id==='toptail') real = bg!=='bull';
     if(id==='test'||id==='ns') real = bg!=='bear';
-    const sg={i,id,side,major:!!major,real,bg};
+    let loc=null;
+    if(id!=='failtest'){ loc=locOf(i,side,A); if(opts.loc && !loc) real=false; }
+    const sg={i,id,side,major:!!major,real,bg,loc,locBad:!!(opts.loc&&!loc&&id!=='failtest')};
     out.sigs.push(sg); sigAt[i]=sg;
     if(major && real) lastMajor={i,side};
     // 고거래량 자리(스토핑·셰이크아웃·바닥반전) → 나중에 저거래량으로 돌아오는지 감시
@@ -370,19 +398,20 @@ function analyzeVSA(c, e50){
     const A=atrS[s.i]||sp[s.i]||1;
     if(PREP_L.includes(s.id)){ pL={i:s.i,id:s.id,lo:Math.min(c[s.i].l, s.id==='botrev'?c[s.i-1].l:Infinity),used:false}; pS=null; continue; }
     if(PREP_S.includes(s.id)){ pS={i:s.i,id:s.id,hi:Math.max(c[s.i].h, s.id==='toprev'?c[s.i-1].h:-Infinity),used:false}; pL=null; continue; }
-    if(pL && !pL.used && s.side==='bull' && (s.id==='retest'||s.id==='test') && s.i-pL.i<=40){
+    const hb=opts.htfBg?opts.htfBg(s.i):null;
+    if(pL && !pL.used && s.side==='bull' && (s.id==='retest'||s.id==='test') && s.i-pL.i<=40 && hb!=='bear'){
       let broken=false; for(let j=pL.i+1;j<=s.i;j++) if(c[j].c<pL.lo-0.3*(atrS[j]||A)){ broken=true; break; }
       if(broken){ pL=null; continue; }
       const price=c[s.i].c, stop=pL.lo-0.2*A, r=price-stop; if(r<=0) continue;
       let tgt=extL(pL.i,s.i); if(tgt<price+r) tgt=price+2*r;
-      out.entries.push({i:s.i,side:'long',prep:pL.id,prepI:pL.i,trig:s.id,price,stop,tgt}); pL.used=true;
+      out.entries.push({i:s.i,side:'long',prep:pL.id,prepI:pL.i,trig:s.id,price,stop,tgt,hb}); pL.used=true;
     }
-    if(pS && !pS.used && s.side==='bear' && (s.id==='nd'||s.id==='ut') && s.i-pS.i<=40){
+    if(pS && !pS.used && s.side==='bear' && (s.id==='nd'||s.id==='ut') && s.i-pS.i<=40 && hb!=='bull'){
       let broken=false; for(let j=pS.i+1;j<=s.i;j++) if(c[j].c>pS.hi+0.3*(atrS[j]||A)){ broken=true; break; }
       if(broken){ pS=null; continue; }
       const price=c[s.i].c, stop=pS.hi+0.2*A, r=stop-price; if(r<=0) continue;
       let tgt=extS(pS.i,s.i); if(tgt>price-r) tgt=price-2*r;
-      out.entries.push({i:s.i,side:'short',prep:pS.id,prepI:pS.i,trig:s.id,price,stop,tgt}); pS.used=true;
+      out.entries.push({i:s.i,side:'short',prep:pS.id,prepI:pS.i,trig:s.id,price,stop,tgt,hb}); pS.used=true;
     }
   }
   // 진입 이후 결과
@@ -471,8 +500,33 @@ function divStatus(d, c, rs){
   }
   return {ago, state, msg, tp, pv};
 }
+/* 🧭 상위 봉 배경: 지금 봉을 큰 봉으로 합쳐(1·3·5분→1시간, 15·30·45분·1시간→4시간, 4시간→1일, 1일→1주)
+   큰 봉에서도 VSA를 돌려, '그 시점에 이미 마감된' 큰 봉 기준 배경(강세/약세)을 구함 */
+const HTF_OF={'1m':['1h',3600000],'3m':['1h',3600000],'5m':['1h',3600000],'15m':['4h',14400000],'30m':['4h',14400000],'45m':['4h',14400000],'1h':['4h',14400000],'4h':['1d',86400000],'1d':['1w',604800000]};
+const HTF_NAME={'1h':'1시간','4h':'4시간','1d':'1일','1w':'1주'};
+function htfBackground(c, tf){
+  const m=HTF_OF[tf]; if(!m) return null;
+  const B=m[1], off=B===604800000?345600000:0;   // 주봉은 월요일 기준
+  const H=[]; for(const k of c){ const bs=Math.floor((k.t-off)/B)*B+off, L=H[H.length-1];
+    if(L&&L.t===bs){ L.h=Math.max(L.h,k.h); L.l=Math.min(L.l,k.l); L.c=k.c; L.v+=k.v; L.q+=k.q; } else H.push({t:bs,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v,q:k.q}); }
+  if(H.length<80) return null;
+  const he=ema(H.map(k=>k.c),50), HV=analyzeVSA(H, he, {loc:on('tg_loc')});
+  const bg=new Array(H.length).fill(null); let lm=null, si=0; const S=HV.sigs;
+  for(let j=0;j<H.length;j++){
+    while(si<S.length && S[si].i<=j){ if(S[si].major&&S[si].real) lm=S[si]; si++; }
+    bg[j]= lm && j-lm.i<=20 ? lm.side : (he[j]!=null ? (H[j].c<he[j]?'bear':'bull') : null);
+    if(lm && j-lm.i<=20) bg[j+'_why']=VSA_INFO[lm.id][0];
+  }
+  // 작은 봉 i 시점에 이미 마감된 큰 봉 = 그 봉이 속한 큰 봉의 바로 앞 봉
+  const idx=new Int32Array(c.length); let j=0;
+  for(let i=0;i<c.length;i++){ while(j+1<H.length && H[j+1].t<=c[i].t) j++; idx[i]=j-1; }
+  return {name:HTF_NAME[m[0]], at:i=>{ const q=idx[i]; return q>=0?bg[q]:null; }, why:i=>{ const q=idx[i]; return q>=0?bg[q+'_why']:null; }};
+}
 function analyze(c){
-  const cl=c.map(k=>k.c), e50=ema(cl,50), V=analyzeVSA(c, e50);
+  const cl=c.map(k=>k.c), e50=ema(cl,50);
+  const HB=htfBackground(c, state.tf);
+  const V=analyzeVSA(c, e50, {loc:on('tg_loc'), htfBg: HB&&on('tg_htfbg') ? HB.at : null});
+  V.htf=HB;
   V.rs=rsiSeries(cl,14); V.divs=findDivergences(c, V.rs, e50, 'rsi', 35, 65);
   return V;
 }
@@ -617,10 +671,11 @@ function renderVSA(){
   if(on('tg_vsa')){
     const recent=V.sigs.filter(s=>last-s.i<=12).slice(-5).reverse();
     const mj=V.sigs.filter(s=>s.major&&s.real&&last-s.i<=20).at(-1);
+    if(V.htf){ const hb=V.htf.at(c.length-1), hw=V.htf.why(c.length-1); html+=`<br>🧭 상위 봉(${V.htf.name}) 배경: ${hb?`<span class="${hb==='bull'?'bu':'be'}">${hb==='bull'?'강세':'약세'}</span>`:'-'} <span class="sub">(${hw||'이평선 기준'})${on('tg_htfbg')?` → ${hb==='bull'?'롱(L)만':hb==='bear'?'숏(S)만':'양쪽'} 신호 냄`:''}</span>`; }
     html+=`<br>배경: ${mj?`<span class="${mj.side==='bull'?'bu':'be'}">${mj.side==='bull'?'강세':'약세'}</span> <span class="sub">(${last-mj.i}봉 전 ${VSA_INFO[mj.id][0]})</span>`:'<span class="sub">최근 20봉 안에 큰 신호 없음</span>'}`;
     if(!recent.length) html+='<div class="it sub">최근 12봉 안에 VSA 신호 없음</div>';
     recent.forEach(s=>{ const [nm,,,desc]=VSA_INFO[s.id]; const cls=!s.real?'weak':s.side==='bull'?'bu':'be';
-      html+=`<div class="it"><span class="${cls}">${s.side==='bull'?'▲':'▼'} ${nm}</span> <span class="sub">${last-s.i===0?'방금 마감한 봉':(last-s.i)+'봉 전'}</span><br><span style="font-size:13px">${desc}</span>${!s.real?'<br><span class="sub" style="font-size:12px">⚠️ 배경이 반대라 약한 신호 (책: 배경이 맞을 때만 진짜)</span>':''}</div>`; });
+      html+=`<div class="it"><span class="${cls}">${s.side==='bull'?'▲':'▼'} ${nm}</span> <span class="sub">${last-s.i===0?'방금 마감한 봉':(last-s.i)+'봉 전'}</span><br><span style="font-size:13px">${desc}</span>${s.loc?`<br><span class="sub" style="font-size:12px">📍 ${s.loc}</span>`:''}${!s.real?`<br><span class="sub" style="font-size:12px">⚠️ ${s.locBad&&!(['nd','ut','toptail','test','ns'].includes(s.id)&&((s.side==='bear'&&s.bg==='bull')||(s.side==='bull'&&s.bg==='bear')))?'위치가 애매해서(박스권 가운데 등) 약한 신호 (책: 위치가 중요)':'배경이 반대라 약한 신호 (책: 배경이 맞을 때만 진짜)'}</span>`:''}</div>`; });
     const waits=V.lines.filter(l=>l.st==='wait').slice(-2);
     waits.forEach(l=>{ html+=`<div class="it">🎯 <b>재시험 대기</b> ${fmt(l.p)} ~ ${fmt(l.hi)}<br><span style="font-size:13px">${last-l.i}봉 전 큰 거래량 자리. 이 가격대로 내려왔을 때 거래량이 그때의 절반 이하면 물량 소화 → 매수 자리</span></div>`; });
     // 알림: 방금 마감한 봉의 중요한 신호
@@ -636,7 +691,7 @@ function renderVSA(){
       const L=e.side==='long', pl=(L?now-e.price:e.price-now)/e.price*100;
       const st=e.st==='open'?'⏳ 진행 중':e.st==='tgt'?'🎯 목표 도달':'❌ 손절 가격 이탈';
       html+=`<div class="ve ${e.st==='stop'?'w':L?'l':'s'}"><span class="big">${L?'🟢 롱 진입 조건 충족':'🔴 숏 진입 조건 충족'}</span> <span class="sub">${last-e.i===0?'방금':(last-e.i)+'봉 전'}</span><br>
-        ${nm(e.prep)}(${e.i-e.prepI}봉 전) → ${nm(e.trig)}<br>
+        ${nm(e.prep)}(${e.i-e.prepI}봉 전) → ${nm(e.trig)}${e.hb?` · 🧭 상위 봉 ${e.hb==='bull'?'강세':'약세'}`:''}<br>
         진입 <b>${fmt(e.price)}</b> · 손절 <b class="sl">${fmt(e.stop)}</b> · 목표 <b class="tp">${fmt(e.tgt)}</b> <span class="sub">(손익비 1:${(Math.abs(e.tgt-e.price)/Math.abs(e.price-e.stop)).toFixed(1)})</span><br>
         ${st}${e.st==='open'?` · 지금 <b style="color:${pl>=0?'var(--long)':'var(--short)'}">${fpct(pl)}</b>`:''}
         ${e.st==='open'&&on('tg_exit')?exitHTML(e.side,c[e.i].t+1):''}</div>`;
@@ -909,9 +964,9 @@ $('nBars').onchange=()=>{ view.count=+$('nBars').value; view.endOff=0; store('nB
 $('pLongBtn').onclick=()=>paperOpen('long');
 $('pShortBtn').onclick=()=>paperOpen('short');
 ['pAmt','pLev'].forEach(id=>{ const v=load(id); if(v) $(id).value=v; $(id).onchange=()=>store(id,$(id).value); });
-['tg_vsa','tg_vsaentry','tg_vsatr','tg_alert','tg_exit','tg_autoexit','tg_rsip','tg_div_r','tg_div_h'].forEach(id=>{
+['tg_loc','tg_htfbg','tg_vsa','tg_vsaentry','tg_vsatr','tg_alert','tg_exit','tg_autoexit','tg_rsip','tg_div_r','tg_div_h'].forEach(id=>{
   const v=load('v_'+id); if(v!==null) $(id).checked=v==='1';
-  $(id).onchange=()=>{ store('v_'+id,on(id)?'1':'0'); render(); };
+  $(id).onchange=()=>{ store('v_'+id,on(id)?'1':'0'); if((id==='tg_loc'||id==='tg_htfbg')&&state.candles.length) state.vsa=analyze(state.candles); render(); };
 });
 window.addEventListener('resize',drawChart);
 const ls=load('sym'), lt=load('tf');
