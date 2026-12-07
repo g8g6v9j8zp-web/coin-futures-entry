@@ -168,7 +168,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
       <label><input type="checkbox" id="tg_vsatr" checked>간단 추세 규칙</label>
       <label><input type="checkbox" id="tg_loc" checked>📍 위치 필터 (책: 어디서 나왔나)</label>
       <label><input type="checkbox" id="tg_htfbg" checked>🧭 상위 봉 배경 맞을 때만 L/S</label>
-      <label><input type="checkbox" id="tg_trendf" checked>📈 추세 필터 (띠 파랑일 때만 L, 빨강일 때만 S)</label>
+      <label><input type="checkbox" id="tg_trendf" checked>📈 추세 필터 (켜면: 띠 파랑일 때만 L·빨강일 때만 S + 상위 봉도 추세 우선)</label>
       <label><input type="checkbox" id="tg_rsip" checked>RSI 칸</label>
       <label><input type="checkbox" id="tg_div_r" checked>RSI 일반 다이버전스 (D)</label>
       <label><input type="checkbox" id="tg_div_h" checked>RSI 히든 다이버전스 (H)</label>
@@ -514,7 +514,7 @@ function divStatus(d, c, rs){
    큰 봉에서도 VSA를 돌려, '그 시점에 이미 마감된' 큰 봉 기준 배경(강세/약세)을 구함 */
 const HTF_OF={'1m':['1h',3600000],'3m':['1h',3600000],'5m':['1h',3600000],'15m':['4h',14400000],'30m':['4h',14400000],'45m':['4h',14400000],'1h':['4h',14400000],'4h':['1d',86400000],'1d':['1w',604800000]};
 const HTF_NAME={'1h':'1시간','4h':'4시간','1d':'1일','1w':'1주'};
-function htfBackground(c, tf){
+function htfBackground(c, tf, trendFirst){
   const m=HTF_OF[tf]; if(!m) return null;
   const B=m[1], off=B===604800000?345600000:0;   // 주봉은 월요일 기준
   const H=[]; for(const k of c){ const bs=Math.floor((k.t-off)/B)*B+off, L=H[H.length-1];
@@ -528,7 +528,8 @@ function htfBackground(c, tf){
     const up5 = he[j]!=null && he[j-5]!=null && he[j]>he[j-5], dn5 = he[j]!=null && he[j-5]!=null && he[j]<he[j-5];
     const trend = he[j]==null ? null : (H[j].c>he[j] && up5) ? 'up' : (H[j].c<he[j] && dn5) ? 'down' : 'flat';
     const sig = lm && j-lm.i<=20 ? lm.side : null;
-    if(trend==='up'){ bg[j]='bull'; bg[j+'_why']='이평선 상승 추세'+(sig==='bull'?` + ${VSA_INFO[lm.id][0]}`:''); }
+    if(!trendFirst){ bg[j]= sig ? sig : (he[j]!=null ? (H[j].c<he[j]?'bear':'bull') : null); bg[j+'_why']= sig ? VSA_INFO[lm.id][0] : '이평선 기준'; }
+    else if(trend==='up'){ bg[j]='bull'; bg[j+'_why']='이평선 상승 추세'+(sig==='bull'?` + ${VSA_INFO[lm.id][0]}`:''); }
     else if(trend==='down'){ bg[j]='bear'; bg[j+'_why']='이평선 하락 추세'+(sig==='bear'?` + ${VSA_INFO[lm.id][0]}`:''); }
     else { bg[j]=sig; bg[j+'_why']= sig ? `횡보 + ${VSA_INFO[lm.id][0]}` : '횡보 · 뚜렷한 신호 없음'; }
   }
@@ -539,7 +540,7 @@ function htfBackground(c, tf){
 }
 function analyze(c){
   const cl=c.map(k=>k.c), e50=ema(cl,50);
-  const HB=htfBackground(c, state.tf);
+  const HB=htfBackground(c, state.tf, on('tg_trendf'));
   const V=analyzeVSA(c, e50, {sens:$('sens').value, loc:on('tg_loc'), trendF:on('tg_trendf'), htfBg: HB&&on('tg_htfbg') ? HB.at : null});
   V.htf=HB;
   V.rs=rsiSeries(cl,14); V.divs=findDivergences(c, V.rs, e50, 'rsi', 35, 65);
