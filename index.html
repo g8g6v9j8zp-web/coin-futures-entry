@@ -83,6 +83,28 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 </section>
 
 <section class="card">
+  <details id="setBox">
+    <summary>⚙️ 켜기/끄기 ▾</summary>
+    <div class="row" style="margin-top:10px;gap:8px">
+      <span class="sub">신호 기준</span>
+      <select id="sens" style="flex:1"><option value="loose">느슨하게 (신호 많음)</option><option value="normal" selected>보통</option><option value="strict">엄격하게 (확실한 것만)</option></select>
+    </div>
+    <div class="note" id="sensNote"></div>
+    <div class="chips">
+      <label><input type="checkbox" id="tg_sig" checked>신호 ▲▼</label>
+      <label><input type="checkbox" id="tg_entry" checked>진입 L/S</label>
+      <label><input type="checkbox" id="tg_exit" checked>청산 ✕</label>
+      <label><input type="checkbox" id="tg_htf" checked>🧭 상위 봉 배경이 반대면 진입 안 함</label>
+      <label><input type="checkbox" id="tg_loc" checked>📍 위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)</label>
+      <label><input type="checkbox" id="tg_trx">간단 추세 규칙으로 청산 (켜면 아주 빨리 나옴)</label>
+      <label><input type="checkbox" id="tg_tl" checked>추세선</label>
+      <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
+      <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
+    </div>
+  </details>
+</section>
+
+<section class="card">
   <div class="sub" id="symLbl">-</div>
   <div class="price" id="price">-</div>
   <div id="nowBox"></div>
@@ -110,34 +132,6 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
 <section class="card">
   <div class="big" style="font-size:15px">📋 최근 신호</div>
   <div class="list" id="sigList"></div>
-</section>
-
-<section class="card">
-  <div class="big" style="font-size:15px">📒 최근 진입 기록 (규칙대로 했다면)</div>
-  <div class="list" id="tradeList"></div>
-  <div class="note" id="tradeSum"></div>
-</section>
-
-<section class="card">
-  <details id="setBox">
-    <summary>⚙️ 켜기/끄기 ▾</summary>
-    <div class="row" style="margin-top:10px;gap:8px">
-      <span class="sub">신호 기준</span>
-      <select id="sens" style="flex:1"><option value="loose">느슨하게 (신호 많음)</option><option value="normal" selected>보통</option><option value="strict">엄격하게 (확실한 것만)</option></select>
-    </div>
-    <div class="note" id="sensNote"></div>
-    <div class="chips">
-      <label><input type="checkbox" id="tg_sig" checked>신호 ▲▼</label>
-      <label><input type="checkbox" id="tg_entry" checked>진입 L/S</label>
-      <label><input type="checkbox" id="tg_exit" checked>청산 ✕</label>
-      <label><input type="checkbox" id="tg_htf" checked>🧭 상위 봉 배경이 반대면 진입 안 함</label>
-      <label><input type="checkbox" id="tg_loc" checked>📍 위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)</label>
-      <label><input type="checkbox" id="tg_trx">간단 추세 규칙으로 청산 (켜면 아주 빨리 나옴)</label>
-      <label><input type="checkbox" id="tg_tl" checked>추세선</label>
-      <label><input type="checkbox" id="tg_zone" checked>큰 거래량 구간</label>
-      <label><input type="checkbox" id="tg_alert" checked>🔔 알림</label>
-    </div>
-  </details>
 </section>
 
 <section class="card book">
@@ -523,14 +517,6 @@ function render(){
   $('sigList').innerHTML=rs.length?rs.map(s=>{ const I=INFO[s.id];
     return `<div class="it"><span class="sub">${tstr(c[s.i].t)}</span> <span class="${!s.real?'ne':s.side==='bull'?'bu':'be'}">${s.side==='bull'?'▲':'▼'} ${I[0]}</span>${s.major?' ★':''}${s.real?'':' <span class="sub">(배경/위치 안 맞음)</span>'}<br><span class="sub">${I[3]}</span></div>`; }).join(''):'<div class="sub">아직 신호가 없어요.</div>';
 
-  // 진입 기록
-  const tr=R.trades.slice(-8).reverse();
-  $('tradeList').innerHTML=(P?`<div class="it">${P.side>0?'🟢 롱':'🔴 숏'} ${tstr(c[P.i].t)} ${fmt(P.entry)} → <b>진행 중</b></div>`:'')+
-    (tr.length?tr.map(t=>`<div class="it">${t.side>0?'🟢 롱':'🔴 숏'} ${tstr(c[t.i].t)} ${fmt(t.entry)} → ${tstr(c[t.j].t)} ${fmt(t.exit)} <b style="color:${t.pct>=0?'var(--long)':'var(--short)'}">${fpct(t.pct)}</b><br><span class="sub">${INFO[t.trig][0]} 진입 · ${t.why}로 청산</span></div>`).join(''):(P?'':'<div class="sub">아직 기록이 없어요.</div>'));
-  const all=R.trades;
-  if(all.length){ const w=all.filter(t=>t.pct>0).length, sum=all.reduce((a,t)=>a+t.pct,0);
-    $('tradeSum').textContent=`불러온 봉 전체 ${all.length}번 · 이긴 비율 ${Math.round(w/all.length*100)}% · 합계 ${fpct(sum)} (수수료 빼기 전, 레버리지 1배)`; }
-  else $('tradeSum').textContent='';
 
   drawChart();
 }
