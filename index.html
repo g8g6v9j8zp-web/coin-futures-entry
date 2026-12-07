@@ -121,7 +121,7 @@ footer{color:var(--sub);font-size:11px;line-height:1.6;text-align:center;margin-
   </div>
   <canvas id="chart"></canvas>
   <div class="note" id="barInfo"></div>
-  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간</div>
+  <div class="note">▲ 강세 / ▼ 약세 (큰 것 = 큰 신호, 회색 = 배경·위치가 안 맞아 무시) · L/S = 진입 · ✕ = 청산 (옆 글자 = 이유) · 맨 위 띠 = 상위 봉 배경 · 가격 칸 아래 띠 = 포지션 유지 중 · 노란 점선 = 책식 추세선 · 옅은 상자 = 큰 거래량 구간</div>
 </section>
 
 <section class="card">
@@ -614,6 +614,7 @@ function drawChart(){
   if(on('tg_exit')) R.exits.forEach(e=>{
     if(!inV(e.i)) return; const x=xOf(e.i), yy=y(e.px), s=4;
     g.strokeStyle='#f0b90b'; g.lineWidth=2; g.beginPath(); g.moveTo(x-s,yy-s); g.lineTo(x+s,yy+s); g.moveTo(x+s,yy-s); g.lineTo(x-s,yy+s); g.stroke(); g.lineWidth=1;
+    if(cw>=4){ const t=e.why==='손절'?'손절':e.why.includes('거래량')?'거래량':e.why.includes('추세')?'추세':'반대신호'; g.fillStyle='#f0b90b'; g.font='bold 9px sans-serif'; g.fillText(t,x+7,yy+3); g.font='10px sans-serif'; }
   });
   // 열린 포지션 선
   const tag=(v,col,t,dash)=>{ if(v==null||v<lo||v>hi) return; const yy=y(v); g.strokeStyle=col; g.setLineDash(dash?[6,3]:[]); g.beginPath(); g.moveTo(0,yy); g.lineTo(PW,yy); g.stroke(); g.setLineDash([]);
