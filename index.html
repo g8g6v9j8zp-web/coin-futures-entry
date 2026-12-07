@@ -171,7 +171,7 @@ function fpct(v){ return (v>=0?'+':'')+v.toFixed(2)+'%'; }
 function normSym(s){ s=(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''); if(!s) s='BTC'; if(!s.endsWith('USDT')) s+='USDT'; return s; }
 function store(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 function load(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function tstr(t){ const d=new Date(t), z=x=>String(x).padStart(2,'0'); return `${d.getMonth()+1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
+function tstr(t){ const d=new Date(t), z=x=>String(x).padStart(2,'0'); return `${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
 
 /* ---------- 데이터 ---------- */
 const MAX_RAW = 200000;
