@@ -1,0 +1,408 @@
+//@version=5
+// VSA 책 그대로 — Tom Williams 「That Was the Week That Was」 규칙만 사용
+// 웹앱(g8g6v9j8zp-web.github.io/coin-futures-entry)의 신호 엔진을 그대로 옮긴 버전
+// 신호는 봉이 마감된 뒤에만 확정됩니다. 참고용이며 투자 조언이 아닙니다.
+indicator("VSA 책 그대로", overlay=true, max_labels_count=500, max_boxes_count=500, max_lines_count=50)
+
+// ───────── 설정 ─────────
+G1 = "신호 기준"
+sens     = input.string("보통", "신호 기준", options=["느슨하게", "보통", "엄격하게"], group=G1, tooltip="거래량 '적음'은 항상 책 그대로 '직전 2봉 둘 다보다 적음'")
+
+G2 = "진입 · 청산"
+shortOn  = input.bool(false, "숏 진입 S (BTC 검증에서 손실 · 기본 꺼짐)", group=G2)
+trx      = input.bool(false, "간단 추세 규칙으로 청산 (아주 빨리 나옴)", group=G2)
+
+G3 = "진입 거르기"
+htfF     = input.bool(true, "상위 봉 배경이 반대면 진입 안 함", group=G3)
+htfIn    = input.timeframe("", "상위 봉 (비우면 자동)", group=G3, tooltip="자동: 1·3분→15분, 5분→1시간, 15·30분→4시간, 45분~4시간→1일, 1일→1주")
+locF     = input.bool(true, "위치 (천장 신호는 위에서만, 바닥 신호는 아래서만)", group=G3)
+
+G4 = "표시"
+showSig  = input.bool(true, "▲▼ 신호", group=G4)
+showGrey = input.bool(true, "회색(배경·위치가 안 맞아 무시된) 신호도 표시", group=G4)
+showEnt  = input.bool(true, "진입 L/S", group=G4)
+showExit = input.bool(true, "청산 ✕ (이유 글자)", group=G4)
+showZone = input.bool(true, "큰 거래량 구간 상자", group=G4)
+showHold = input.bool(true, "포지션 유지 중 배경색", group=G4)
+showHtf  = input.bool(true, "상위 봉 배경 (차트 맨 위 점)", group=G4)
+showTbl  = input.bool(true, "상태 표", group=G4)
+
+G5 = "▲ 종류별 표시 (보이기만 바뀜)"
+sh_sv   = input.bool(true, "스토핑 볼륨", group=G5, inline="b1")
+sh_so   = input.bool(true, "셰이크아웃", group=G5, inline="b1")
+sh_test = input.bool(true, "테스트", group=G5, inline="b2")
+sh_ns   = input.bool(true, "노 서플라이", group=G5, inline="b2")
+sh_rtb  = input.bool(true, "재시험", group=G5, inline="b3")
+sh_sc   = input.bool(true, "강세 확인", group=G5, inline="b3")
+
+G6 = "▼ 종류별 표시 (보이기만 바뀜)"
+sh_eorm = input.bool(true, "천장", group=G6, inline="r1")
+sh_ut   = input.bool(true, "업스러스트", group=G6, inline="r1")
+sh_sup  = input.bool(true, "공급", group=G6, inline="r1")
+sh_nd   = input.bool(true, "노 디맨드", group=G6, inline="r2")
+sh_tt   = input.bool(true, "숨은 UT", group=G6, inline="r2")
+sh_ft   = input.bool(true, "실패한 테스트", group=G6, inline="r3")
+sh_rts  = input.bool(true, "되돌림", group=G6, inline="r3")
+sh_wc   = input.bool(true, "약세 확인", group=G6, inline="r3")
+
+// 책에는 '많다/좁다'의 숫자가 없어서 3단계로 조절
+thHi  = sens == "느슨하게" ? 1.3 : sens == "엄격하게" ? 2.0 : 1.5
+thUl  = sens == "느슨하게" ? 1.8 : sens == "엄격하게" ? 3.0 : 2.2
+thNar = sens == "느슨하게" ? 0.8 : sens == "엄격하게" ? 0.6 : 0.7
+thWid = sens == "느슨하게" ? 1.2 : sens == "엄격하게" ? 1.5 : 1.3
+BG_LEN = 40
+ZN_LEN = 150
+
+cBull = color.new(#22c55e, 0)
+cBear = color.new(#ef4444, 0)
+cGrey = color.new(#6b7280, 0)
+
+// ───────── 상위 봉 배경 (큰 신호와 무효/만료만 계산) ─────────
+f_bg() =>
+    var int   s   = 0
+    var int   idx = -1
+    var float lv  = na
+    sp_  = high - low
+    aS_  = ta.sma(sp_, 20)[1]
+    aV_  = ta.sma(volume, 20)[1]
+    hh50_ = ta.highest(high, 51)
+    ll50_ = ta.lowest(low, 51)
+    hh10_ = ta.highest(high, 10)[1]
+    ll10_ = ta.lowest(low, 10)[1]
+    hh20_ = ta.highest(high, 20)[1]
+    ll20_ = ta.lowest(low, 20)[1]
+    pos_ = hh50_ > ll50_ ? (close - ll50_) / (hh50_ - ll50_) : 0.5
+    if s != 0 and (bar_index - idx > BG_LEN or (s < 0 and close > lv) or (s > 0 and close < lv))
+        s := 0
+    if sp_ > 0 and aS_ > 0 and aV_ > 0 and bar_index >= 21
+        cp_  = (close - low) / sp_
+        up_  = close > close[1]
+        dn_  = close < close[1]
+        nar_ = sp_ < thNar * aS_
+        wid_ = sp_ > thWid * aS_
+        vHi_ = volume > volume[1] and volume > volume[2] and volume > thHi * aV_
+        vUl_ = volume > thUl * aV_
+        top_ = high > hh20_ or pos_ >= 0.6
+        bot_ = low < ll20_ or pos_ <= 0.4
+        eorm_ = up_ and high > hh20_ and not wid_ and vUl_
+        ut_   = not eorm_ and high > hh10_ and cp_ < 0.3 and (vHi_ or vUl_) and not nar_
+        sup_  = not eorm_ and not ut_ and up_ and (vHi_ or vUl_) and cp_ < 0.5 and not nar_
+        so_   = low < ll10_ and cp_ > 0.7 and (vHi_ or vUl_) and not nar_
+        sv_   = not so_ and (dn_ or low < low[1]) and bot_ and vUl_ and cp_ >= 0.4
+        if (eorm_ or ut_ or sup_) and (not locF or top_)
+            s   := -1
+            idx := bar_index
+            lv  := high
+        if (so_ or sv_) and (not locF or bot_)
+            s   := 1
+            idx := bar_index
+            lv  := low
+    s
+
+f_bgPrev() =>
+    b = f_bg()
+    b[1]
+
+tfSec   = timeframe.in_seconds()
+autoHtf = tfSec <= 180 ? "15" : tfSec <= 300 ? "60" : tfSec <= 1800 ? "240" : tfSec <= 14400 ? "D" : tfSec <= 86400 ? "W" : "M"
+htfTF   = htfIn == "" ? autoHtf : htfIn
+// 이미 마감된 상위 봉의 배경만 사용 (미래 정보 안 씀)
+htfBgRaw = request.security(syminfo.tickerid, htfTF, f_bgPrev(), lookahead=barmerge.lookahead_on)
+htfBg    = timeframe.in_seconds(htfTF) > tfSec ? nz(htfBgRaw) : 0
+
+// ───────── 봉 읽기 ─────────
+sp   = high - low
+aS   = ta.sma(sp, 20)[1]
+aV   = ta.sma(volume, 20)[1]
+hh50 = ta.highest(high, 51)
+ll50 = ta.lowest(low, 51)
+hh10 = ta.highest(high, 10)[1]
+ll10 = ta.lowest(low, 10)[1]
+hh20 = ta.highest(high, 20)[1]
+ll20 = ta.lowest(low, 20)[1]
+pos  = hh50 > ll50 ? (close - ll50) / (hh50 - ll50) : 0.5
+cp   = sp > 0 ? (close - low) / sp : 0.5
+up   = close > close[1]
+dn   = close < close[1]
+nar  = sp < thNar * aS
+wid  = sp > thWid * aS
+vLow = volume < volume[1] and volume < volume[2]
+vHi  = volume > volume[1] and volume > volume[2] and volume > thHi * aV
+vUl  = volume > thUl * aV
+newHi = high > hh20
+newLo = low < ll20
+isTop = newHi or pos >= 0.6
+isBot = newLo or pos <= 0.4
+
+// ───────── 상태 ─────────
+type Zone
+    int   i
+    int   side
+    float lo
+    float hi
+    float v
+    box   bx
+
+var zones   = array.new<Zone>()
+var int    bgS      = 0
+var int    bgIdx    = -1
+var float  bgLv     = na
+var string bgId     = ""
+var int    usedBg   = -2
+var int    prevTest = -10
+var int    pSide  = 0
+var int    pI     = 0
+var float  pEntry = na
+var float  pStop  = na
+var float  pTgt   = na
+var int    pDn    = 0
+var string pTrig  = ""
+var string pBg    = ""
+
+ok = barstate.isconfirmed and bar_index >= 21
+
+// 배경 무효/만료 (약세 봉 고가 위로 마감 → 약세 끝, 강세 봉 저가 아래로 마감 → 강세 끝)
+if ok and bgS != 0 and (bar_index - bgIdx > BG_LEN or (bgS < 0 and close > bgLv) or (bgS > 0 and close < bgLv))
+    bgS := 0
+int bgPrev = bgS
+
+bool fEorm = false
+bool fUt = false
+bool fSup = false
+bool fNd = false
+bool fTt = false
+bool fFt = false
+bool fWc = false
+bool fSv = false
+bool fSo = false
+bool fTest = false
+bool fNs = false
+bool fSc = false
+bool fRtb = false
+bool fRts = false
+
+// ───────── 신호 찾기 ─────────
+if ok and sp > 0 and aS > 0 and aV > 0
+    // 약세 (양봉에서 보임)
+    fEorm := up and newHi and not wid and vUl
+    fUt   := not fEorm and high > hh10 and cp < 0.3 and (vHi or vUl) and not nar
+    fSup  := not fEorm and not fUt and up and (vHi or vUl) and cp < 0.5 and not nar
+    fNd   := up and nar and vLow
+    fTt   := high > high[1] and cp < 0.3 and vLow
+    fFt   := prevTest == bar_index - 1 and dn and close < low[1]
+    fWc   := dn and wid and cp < 0.33 and not vLow and bgPrev < 0 and bar_index - bgIdx <= 10
+    // 강세 (음봉에서 보임)
+    fSo   := low < ll10 and cp > 0.7 and (vHi or vUl) and not nar
+    fSv   := not fSo and (dn or low < low[1]) and isBot and vUl and cp >= 0.4
+    fTest := low < low[1] and cp > 0.6 and vLow and not wid
+    if fTest
+        prevTest := bar_index
+    fNs   := dn and nar and vLow and not fTest
+    fSc   := up and wid and cp > 0.67 and not vLow and bgPrev > 0 and bar_index - bgIdx <= 10
+    // 큰 거래량 구간 다시 찍기 (거래량 적게 다시 오면 그 자리 물량은 소화됨)
+    n = array.size(zones)
+    if n > 0
+        for j = n - 1 to 0
+            z = array.get(zones, j)
+            bool done = false
+            if bar_index - z.i > ZN_LEN
+                done := true
+            else if z.side > 0
+                if close < z.lo
+                    done := true
+                else if bar_index > z.i + 2 and low <= z.hi and close >= z.lo and vLow and volume < z.v * 0.5
+                    fRtb := true
+                    done := true
+            else
+                if close > z.hi
+                    done := true
+                else if bar_index > z.i + 2 and high >= z.lo and close <= z.hi and vLow and volume < z.v * 0.5
+                    fRts := true
+                    done := true
+            if done
+                if not na(z.bx)
+                    box.set_right(z.bx, bar_index)
+                    box.set_extend(z.bx, extend.none)
+                array.remove(zones, j)
+
+// 진짜/무시 판정
+rBearM = not locF or isTop
+rBullM = not locF or isBot
+rNd  = bgPrev < 0
+rTt  = bgPrev < 0
+rFt  = bgPrev < 0
+rTest = bgPrev > 0
+rNs  = bgPrev > 0
+rRtb = bgPrev >= 0
+rRts = bgPrev <= 0
+
+// 배경 갱신 (책: 큰 신호가 배경을 바꿈)
+bearMajor = (fEorm or fUt or fSup) and rBearM
+bullMajor = (fSo or fSv) and rBullM
+if ok
+    if bearMajor
+        bgS   := -1
+        bgIdx := bar_index
+        bgLv  := high
+        bgId  := fEorm ? "천장" : fUt ? "업스러스트" : "공급"
+        array.push(zones, Zone.new(bar_index, -1, (low + high) / 2, high, volume, showZone ? box.new(bar_index, high, bar_index, (low + high) / 2, border_color=color.new(color.black, 100), bgcolor=color.new(#ef4444, 88), extend=extend.right) : na))
+    if fWc
+        bgIdx := bar_index
+    if bullMajor
+        bgS   := 1
+        bgIdx := bar_index
+        bgLv  := low
+        bgId  := fSo ? "셰이크아웃" : "스토핑"
+        array.push(zones, Zone.new(bar_index, 1, low, (low + high) / 2, volume, showZone ? box.new(bar_index, (low + high) / 2, bar_index, low, border_color=color.new(color.black, 100), bgcolor=color.new(#22c55e, 88), extend=extend.right) : na))
+    if fSc
+        bgIdx := bar_index
+
+// ───────── 청산 (책의 매도 기준) ─────────
+bool  exitNow = false
+string exitWhy = ""
+float exitPx  = na
+float exitPct = na
+int   exitSide = 0
+if ok and pSide != 0 and bar_index > pI
+    L = pSide > 0
+    string why = ""
+    float px = close
+    if (L and low <= pStop) or (not L and high >= pStop)
+        why := "손절"
+        px  := pStop
+    if why == ""
+        if L and bearMajor
+            why := "반대신호"
+        else if not L and bullMajor
+            why := "반대신호"
+    if why == "" and L and up and nar and (vHi or vUl)
+        why := "거래량"
+    if why == "" and not L and dn and nar and (vHi or vUl)
+        why := "거래량"
+    if why == "" and trx
+        against = L ? close < close[1] : close > close[1]
+        withT   = L ? close > close[1] : close < close[1]
+        if against
+            if vLow and pDn == 0
+                pDn := 1
+            else
+                why := "추세"
+        else if withT
+            pDn := 0
+    if why != ""
+        exitNow  := true
+        exitWhy  := why
+        exitPx   := px
+        exitSide := pSide
+        exitPct  := (L ? px / pEntry - 1 : 1 - px / pEntry) * 100
+        pSide    := 0
+
+// ───────── 진입 ─────────
+bool entryL = false
+bool entryS = false
+if ok and pSide == 0
+    tL = fTest and rTest ? "테스트" : fNs and rNs ? "노 서플라이" : fRtb and rRtb ? "재시험" : ""
+    tS = fNd and rNd ? "노 디맨드" : fTt and rTt ? "숨은 UT" : fFt and rFt ? "실패한 테스트" : fRts and rRts ? "되돌림" : ""
+    int side = 0
+    string trig = ""
+    if tL != "" and ((bgS > 0 and bgIdx != usedBg) or tL == "재시험")
+        side := 1
+        trig := tL
+    else if tS != "" and ((bgS < 0 and bgIdx != usedBg) or tS == "되돌림")
+        side := -1
+        trig := tS
+    if side < 0 and not shortOn
+        side := 0
+    if side != 0 and htfF and htfBg == -side
+        side := 0
+    if side != 0 and locF and (side > 0 ? pos > 0.8 : pos < 0.2)
+        side := 0
+    if side != 0
+        float st = side > 0 ? low : high
+        if bgS == side
+            st := side > 0 ? math.min(st, bgLv) : math.max(st, bgLv)
+        float tg = side > 0 ? hh50 : ll50
+        if side > 0 ? tg <= close : tg >= close
+            tg := na
+        pSide  := side
+        pI     := bar_index
+        pEntry := close
+        pStop  := st
+        pTgt   := tg
+        pDn    := 0
+        pTrig  := trig
+        pBg    := bgS == side ? bgId : ""
+        if bgS == side
+            usedBg := bgIdx
+        entryL := side > 0
+        entryS := side < 0
+
+// ───────── 그리기 ─────────
+sg(f, r, sh) => showSig and sh and f and (r or showGrey)
+cl(r, bull) => r ? (bull ? cBull : cBear) : cGrey
+
+plotshape(sg(fSv,   rBullM, sh_sv),   "스토핑",     shape.triangleup,   location.belowbar, cl(rBullM, true),  size=size.small, text="스토핑",  textcolor=cl(rBullM, true))
+plotshape(sg(fSo,   rBullM, sh_so),   "셰이크아웃", shape.triangleup,   location.belowbar, cl(rBullM, true),  size=size.small, text="셰이크",  textcolor=cl(rBullM, true))
+plotshape(sg(fTest, rTest,  sh_test), "테스트",     shape.triangleup,   location.belowbar, cl(rTest, true),   size=size.tiny,  text="T",      textcolor=cl(rTest, true))
+plotshape(sg(fNs,   rNs,    sh_ns),   "노 서플라이", shape.triangleup,  location.belowbar, cl(rNs, true),     size=size.tiny,  text="NS",     textcolor=cl(rNs, true))
+plotshape(sg(fRtb,  rRtb,   sh_rtb),  "재시험",     shape.triangleup,   location.belowbar, cl(rRtb, true),    size=size.tiny,  text="재시험",  textcolor=cl(rRtb, true))
+plotshape(sg(fSc,   true,   sh_sc),   "강세 확인",  shape.triangleup,   location.belowbar, cBull,             size=size.tiny,  text="강세↑",  textcolor=cBull)
+plotshape(sg(fEorm, rBearM, sh_eorm), "천장",       shape.triangledown, location.abovebar, cl(rBearM, false), size=size.small, text="천장",   textcolor=cl(rBearM, false))
+plotshape(sg(fUt,   rBearM, sh_ut),   "업스러스트", shape.triangledown, location.abovebar, cl(rBearM, false), size=size.small, text="UT",     textcolor=cl(rBearM, false))
+plotshape(sg(fSup,  rBearM, sh_sup),  "공급",       shape.triangledown, location.abovebar, cl(rBearM, false), size=size.small, text="공급",   textcolor=cl(rBearM, false))
+plotshape(sg(fNd,   rNd,    sh_nd),   "노 디맨드",  shape.triangledown, location.abovebar, cl(rNd, false),    size=size.tiny,  text="ND",     textcolor=cl(rNd, false))
+plotshape(sg(fTt,   rTt,    sh_tt),   "숨은 UT",    shape.triangledown, location.abovebar, cl(rTt, false),    size=size.tiny,  text="숨은UT", textcolor=cl(rTt, false))
+plotshape(sg(fFt,   rFt,    sh_ft),   "실패한 테스트", shape.triangledown, location.abovebar, cl(rFt, false), size=size.tiny,  text="실패T",  textcolor=cl(rFt, false))
+plotshape(sg(fRts,  rRts,   sh_rts),  "되돌림",     shape.triangledown, location.abovebar, cl(rRts, false),   size=size.tiny,  text="되돌림", textcolor=cl(rRts, false))
+plotshape(sg(fWc,   true,   sh_wc),   "약세 확인",  shape.triangledown, location.abovebar, cBear,             size=size.tiny,  text="약세↓",  textcolor=cBear)
+
+plotshape(showEnt and entryL, "롱 L", shape.labelup,   location.belowbar, cBull, size=size.small, text="L", textcolor=color.white)
+plotshape(showEnt and entryS, "숏 S", shape.labeldown, location.abovebar, cBear, size=size.small, text="S", textcolor=color.white)
+
+if showExit and exitNow
+    label.new(bar_index, exitPx, "✕ " + exitWhy + "\n" + (exitPct >= 0 ? "+" : "") + str.tostring(exitPct, "#.##") + "%", style=exitSide > 0 ? label.style_label_up : label.style_label_down, color=color.new(#f0b90b, 0), textcolor=color.black, size=size.small)
+
+bgcolor(showHold and pSide > 0 ? color.new(#22c55e, 92) : showHold and pSide < 0 ? color.new(#ef4444, 92) : na, title="포지션 유지 중")
+plotshape(showHtf and htfBg != 0, "상위 봉 배경", shape.square, location.top, htfBg > 0 ? cBull : cBear, size=size.tiny)
+
+// 열린 포지션 선
+var line lnE = na
+var line lnS = na
+var line lnT = na
+if barstate.islast
+    line.delete(lnE)
+    line.delete(lnS)
+    line.delete(lnT)
+    if pSide != 0
+        lnE := line.new(pI, pEntry, bar_index + 5, pEntry, color=color.new(#f0b90b, 0), width=1)
+        lnS := line.new(pI, pStop, bar_index + 5, pStop, color=cBear, style=line.style_dashed)
+        if not na(pTgt)
+            lnT := line.new(pI, pTgt, bar_index + 5, pTgt, color=cBull, style=line.style_dashed)
+
+// 상태 표
+var table tb = table.new(position.top_right, 2, 5, bgcolor=color.new(#0f131b, 10), border_width=1, border_color=color.new(#252c39, 0))
+bgTxt(s) => s > 0 ? "강세" : s < 0 ? "약세" : "없음"
+bgCol(s) => s > 0 ? cBull : s < 0 ? cBear : cGrey
+if showTbl and barstate.islast
+    string st = pSide > 0 ? "🟢 롱 유지 중" : pSide < 0 ? "🔴 숏 유지 중" : bgS > 0 ? "⏳ 롱 대기 (T·NS 기다림)" : bgS < 0 ? (shortOn ? "⏳ 숏 대기 (ND 등 기다림)" : "😴 관망 (약세 배경)") : "😴 관망 (배경 없음)"
+    table.cell(tb, 0, 0, "지금", text_color=color.gray, text_size=size.small)
+    table.cell(tb, 1, 0, st, text_color=color.white, text_size=size.small)
+    table.cell(tb, 0, 1, "배경", text_color=color.gray, text_size=size.small)
+    table.cell(tb, 1, 1, bgTxt(bgS) + (bgS != 0 ? " · " + bgId : ""), text_color=bgCol(bgS), text_size=size.small)
+    table.cell(tb, 0, 2, "상위 봉 (" + htfTF + ")", text_color=color.gray, text_size=size.small)
+    table.cell(tb, 1, 2, bgTxt(htfBg), text_color=bgCol(htfBg), text_size=size.small)
+    table.cell(tb, 0, 3, "위치 (50봉)", text_color=color.gray, text_size=size.small)
+    table.cell(tb, 1, 3, str.tostring(math.round(pos * 100)) + "% · " + (pos >= 0.6 ? "위쪽" : pos <= 0.4 ? "아래쪽" : "가운데"), text_color=color.white, text_size=size.small)
+    table.cell(tb, 0, 4, pSide != 0 ? "진입 / 손절" : "", text_color=color.gray, text_size=size.small)
+    table.cell(tb, 1, 4, pSide != 0 ? str.tostring(pEntry, format.mintick) + " / " + str.tostring(pStop, format.mintick) : "", text_color=color.white, text_size=size.small)
+
+// ───────── 알림 ─────────
+alertcondition(entryL, "롱 진입 L", "VSA 롱 진입 L")
+alertcondition(entryS, "숏 진입 S", "VSA 숏 진입 S")
+alertcondition(exitNow, "청산 ✕", "VSA 청산 신호")
+if entryL
+    alert("🟢 롱 L · " + syminfo.ticker + " · " + pTrig + " · 진입 " + str.tostring(pEntry, format.mintick) + " · 손절 " + str.tostring(pStop, format.mintick), alert.freq_once_per_bar_close)
+if entryS
+    alert("🔴 숏 S · " + syminfo.ticker + " · " + pTrig + " · 진입 " + str.tostring(pEntry, format.mintick) + " · 손절 " + str.tostring(pStop, format.mintick), alert.freq_once_per_bar_close)
+if exitNow
+    alert("✕ 청산 · " + syminfo.ticker + " · " + exitWhy + " · " + str.tostring(exitPx, format.mintick), alert.freq_once_per_bar_close)
